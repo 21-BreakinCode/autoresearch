@@ -26,7 +26,8 @@ with open(template_path) as template_file:
 with open(data_path) as data_file:
     data = data_file.read()
 with open(output_path, 'w') as output_file:
-    output_file.write(html.replace('{{DATA_JSON}}', data))
+    # Escape '</' so text such as '</script>' cannot end the page script early.
+    output_file.write(html.replace('{{DATA_JSON}}', data.replace('</', '<\\/')))
 PYEOF
   then
     ar_log "ERROR: Failed to render ${output}"

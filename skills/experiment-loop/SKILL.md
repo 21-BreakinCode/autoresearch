@@ -38,6 +38,15 @@ You are running an autonomous improvement loop. Each iteration follows a strict 
 
 The dashboard is the local file `.autoresearch/dashboard.html`. The setup command opened it once, and it reloads itself every 10 s while `status` is `running`. To update it, run `ar_dashboard_generate`. There is nothing to publish.
 
+## Stopping Early
+
+When the loop stops before it finishes, mark the stop on the dashboard before you report it. The page then stops reloading and shows its "Needs you" block.
+
+- A stop that asks the user a question: `ar_log_set_status "paused"`
+- Any other stop on a failure: `ar_log_set_status "error"`
+
+Then run `ar_dashboard_generate || true`, and report the reason in the chat.
+
 ## The Iteration Protocol
 
 ### 1. Plan
@@ -65,7 +74,7 @@ If the command crashes (non-zero exit without a score):
 - This counts as an eval error
 - Revert the edit: `ar_snapshot_restore <target_files>`
 - Log the iteration as `status: "discarded"` with the error in reasoning
-- If 2 consecutive eval errors, STOP and ask the user
+- If 2 consecutive eval errors, STOP and ask the user (see Stopping Early, `paused`)
 
 **For LLM-as-judge evals (blind paired judges):**
 
@@ -93,7 +102,7 @@ Three fresh `autoresearch:judge` agents compare the last kept version with your 
 | Trigger | First fix | Still failing |
 |---|---|---|
 | A judge returns `error` or no valid JSON line | Re-spawn that judge once | Count it as an eval error |
-| The Agent tool is missing or refuses to spawn | None | STOP and report: "Judges cannot spawn. Check `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` (needs 2 or more)." |
+| The Agent tool is missing or refuses to spawn | None | STOP (see Stopping Early, `error`) and report: "Judges cannot spawn. Check `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` (needs 2 or more)." |
 
 A judge failure never falls back to scoring the edit yourself.
 
@@ -147,7 +156,7 @@ ar_dashboard_generate
 If `ar_dashboard_generate` returns non-zero:
 1. Attempt to fix the issue (for example, re-read the template, check experiments.json validity)
 2. Try generating again
-3. If it still fails, STOP the loop and report: "Dashboard generation failed. Iteration paused. Error: <details>"
+3. If it still fails, STOP the loop (see Stopping Early, `error`) and report: "Dashboard generation failed. Iteration paused. Error: <details>"
 
 ### 7. Check Stopping Condition
 

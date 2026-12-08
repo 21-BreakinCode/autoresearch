@@ -89,6 +89,11 @@ assert "loop reports the local dashboard" assert_contains "${EXPERIMENT_LOOP_SKI
 assert "experimenter has writing rules" assert_contains "${EXPERIMENTER_AGENT}" '## Writing rules'
 assert "experimenter tags facts" assert_contains "${EXPERIMENTER_AGENT}" 'FACT:'
 assert "experimenter tags guesses" assert_contains "${EXPERIMENTER_AGENT}" 'ASSUME:'
+assert "loop marks an error stop" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar_log_set_status "error"'
+assert "loop marks a stop that waits for the user" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar_log_set_status "paused"'
+assert "needs-you text points to the chat" assert_contains "${TEMPLATE}" 'The chat has the reason.'
+assert "expanded rows survive the reload" assert_contains "${TEMPLATE}" "sessionStorage.setItem('openRows'"
+assert "harness page handles no scored category" assert_contains "${HARNESS_TEMPLATE}" 'No category could be scored.'
 for summary_label in 'Done:' 'Broken:' 'Needs you:' 'Next:'; do
   assert "loop summary has ${summary_label}" assert_contains "${EXPERIMENT_LOOP_SKILL}" "${summary_label}"
 done
@@ -110,6 +115,9 @@ printf '%s' '{"goal":"test goal"}' > .autoresearch/experiments.json
 source "${DASHBOARD_LIB}"
 ar_dashboard_generate
 assert "injects dashboard data" assert_contains "${AR_DASHBOARD_FILE}" '"goal":"test goal"'
+printf '%s' '{"goal":"g","reasoning":"moved </script> tag"}' > .autoresearch/experiments.json
+ar_dashboard_generate
+assert "escapes a closing script tag in the data" assert_contains "${AR_DASHBOARD_FILE}" 'moved <\/script> tag'
 assert "harness page fails without harness.json" assert_fails ar_harness_page_generate
 printf '%s' '{"project":"demo","overall_score": 72,"probes":{},"improvements":[{"rank":1,"category":"lint","score":60,"impact":40,"description":"Fix 3 findings in lint","estimated_iterations":2}]}' > .autoresearch/harness.json
 ar_harness_page_generate

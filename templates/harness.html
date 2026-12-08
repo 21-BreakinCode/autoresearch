@@ -88,7 +88,10 @@
 
     const improvements = DATA.improvements || [];
     const improvementsEl = document.getElementById('improvements');
-    if (improvements.length === 0) {
+    const scoredCount = Object.values(DATA.probes || {}).filter(probe => !probe.skipped && probe.score != null).length;
+    if (scoredCount === 0) {
+      improvementsEl.innerHTML = '<p class="dim">No category could be scored. Every probe was skipped.</p>';
+    } else if (improvements.length === 0) {
       improvementsEl.innerHTML = '<p class="empty">No fixes needed. Every category scores 95 or higher.</p>';
     } else {
       const table = document.createElement('table');

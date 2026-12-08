@@ -151,7 +151,7 @@
     <div class="status" id="status"></div>
   </div>
 
-  <div class="needs-you" id="needsYou"><strong>Needs you</strong>The loop stopped. Read the last row, fix the cause, then run the command again.</div>
+  <div class="needs-you" id="needsYou"><strong>Needs you</strong>The loop stopped before it finished. The chat has the reason. Fix the cause, then run the command again.</div>
   <div class="summary" id="summary"></div>
 
   <div class="chart-container">
@@ -329,10 +329,21 @@
       }
     });
 
+    // The page reloads while running, so remember which rows the reader opened.
+    function openRowIds() {
+      return JSON.parse(sessionStorage.getItem('openRows') || '[]');
+    }
     function toggleDetail(id) {
       const el = document.getElementById(id);
-      if (el) el.classList.toggle('open');
+      if (!el) return;
+      el.classList.toggle('open');
+      const others = openRowIds().filter(openId => openId !== id);
+      sessionStorage.setItem('openRows', JSON.stringify(el.classList.contains('open') ? [...others, id] : others));
     }
+    openRowIds().forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('open');
+    });
   </script>
 </body>
 </html>
