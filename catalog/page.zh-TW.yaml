@@ -1,0 +1,87 @@
+__META_TITLE__: 'autoresearch：一次改一處，每次都量分數'
+__META_DESC__: 'Claude Code 外掛。它一次做一個修改，用指令或盲評審打分數，分數變高才保留。它也幫專案健康度打分數，並修正排名第一的問題。'
+__EYEBROW__: '$ /autoresearch:improve <目標>'
+__HOOK__: 'Agent 改了它。它真的變好了嗎？'
+__HOOK_BODY__: 'Agent 做的修改大多沒有被量過。autoresearch 一次只做一個修改，先打分數，分數變高才保留。'
+
+__FAILURES_TITLE__: '改進會出錯的四種方式'
+__FAILURES_INTRO__: '每一種失敗，autoresearch 都有一個部分專門擋住它。'
+__FAILURES__:
+  - __NAME__: '一次改太多'
+    __SEE__: '一個大修改進來，沒人知道哪部分有幫助、哪部分有害。'
+    __FIX__: '每輪只改一處。下一個修改開始前，這個修改先打分數。'
+  - __NAME__: '自己改自己評'
+    __SEE__: '寫修改的 agent，也說這個修改比較好。'
+    __FIX__: '由 shell 指令打分數，或由盲評審比較新版與上一個保留版本。評審不知道哪一版是新的。'
+  - __NAME__: '留下變差的修改'
+    __SEE__: '一個退步藏在一串好修改裡。'
+    __FIX__: '沒有超過上一個保留分數的修改會被捨棄，檔案回到上一個保留狀態。'
+  - __NAME__: '改錯了地方'
+    __SEE__: '力氣花在本來沒問題的程式碼上，缺的測試還是缺。'
+    __FIX__: '/autoresearch:harness-check 從六個類別為專案健康度打分數，並排出先修哪一個。'
+__RESEARCH_LINKS__:
+  - __NAME__: 'karpathy/autoresearch'
+    __URL__: 'https://github.com/karpathy/autoresearch'
+
+__BETS_TITLE__: '它押注的事'
+__BETS_INTRO__: '每個部分存在，是因為模型自己做不好這件事。如果模型變強了，這個部分就可以拿掉。'
+__BETS__:
+  - __TITLE__: '分數勝過意見'
+    __BODY__: '指令給的數字或盲比較，比做修改的 agent 更難被騙。'
+  - __TITLE__: '小步會累積'
+    __BODY__: '很多個被保留的小修改，走得比一個沒人能檢查的大修改更遠。'
+  - __TITLE__: '健康度可以量'
+    __BODY__: '探針檢查程式碼品質、測試、執行環境、架構、可腳本化與 harness 完整度，指出下一個修正最值得放在哪裡。'
+
+__MODEL_TITLE__: '誰做什麼'
+__MODEL__:
+  - __TITLE__: '你決定目標與分數'
+    __BODY__: '你指定檔案、分數與停止條件。沒有量法，循環就不會開始。'
+    __FOCAL__: true
+  - __TITLE__: '實驗者負責修改'
+    __BODY__: '一個 agent 做一個修改，執行評測，再保留或捨棄。'
+  - __TITLE__: '評審負責比較'
+    __BODY__: '用準則打分數時，評審 agent 比較新版與上一個保留版本，且不知道哪一版是新的。'
+  - __TITLE__: '儀表板呈現過程'
+    __BODY__: '一個本機 HTML 頁面在瀏覽器中開啟，循環進行時會自動重新載入。它顯示最佳分數、每一輪，以及循環停止的原因。'
+
+__PIPELINE_TITLE__: '一輪四步'
+__STEPS__:
+  - __NAME__: '修改'
+    __BODY__: '實驗者對目標檔案做一個修改。'
+  - __NAME__: '評測'
+    __BODY__: 'Shell 指令、盲評審或兩者為修改打分數。'
+  - __NAME__: '保留或捨棄'
+    __BODY__: '超過上一個保留分數的修改留下，其他修改都還原。'
+  - __NAME__: '記錄'
+    __BODY__: '結果寫進 experiments.json，儀表板跟著更新。'
+__LOOPS__:
+  - '循環一直重複，直到你的停止條件成立：分數門檻、輪數，或連續幾次沒有進步。'
+  - '如果循環提早停止，儀表板會標出來，原因寫在對話中。'
+
+__COMMANDS_TITLE__: '指令'
+__COMMANDS_INTRO__: '對任何能打分數的東西執行循環，或讓 harness 檢查先找出該改什麼。'
+__COMMAND_GROUPS__:
+  - __ICON__: 'refresh-cw'
+    __NAME__: '改進'
+    __NOTE__: '修改、評測、保留或捨棄的循環。'
+    __VERBS__:
+      - __USAGE__: '/autoresearch:improve <目標>'
+        __BODY__: '設定實驗，再用即時儀表板執行循環。'
+  - __ICON__: 'gauge'
+    __NAME__: 'Harness'
+    __NOTE__: '量專案健康度，再修正排名第一的問題。'
+    __VERBS__:
+      - __USAGE__: '/autoresearch:harness-check'
+        __BODY__: '從六個類別為專案打分數，並排出改進順序。'
+      - __USAGE__: '/autoresearch:harness-improvement'
+        __BODY__: '對排名第一的問題執行循環，評測由探針自動產生。'
+      - __USAGE__: '/autoresearch:harness-build'
+        __BODY__: '加入一個 harness 部分：回饋循環、評測循環、感測器或脈絡建議。'
+
+__NEEDS_TITLE__: '需要的東西'
+__NEEDS__:
+  - 'Claude Code'
+  - 'git'
+  - 'jq'
+  - 'Python 3'

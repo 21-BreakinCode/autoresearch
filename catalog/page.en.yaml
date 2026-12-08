@@ -1,0 +1,87 @@
+__META_TITLE__: 'autoresearch: improve code, prompts, or docs one measured change at a time'
+__META_DESC__: 'A Claude Code plugin that makes one change at a time, scores it with a command or blind judges, and keeps it only when the score goes up. It also scores project health and fixes the top issue.'
+__EYEBROW__: '$ /autoresearch:improve <goal>'
+__HOOK__: 'Your agent changed it. Did it get better?'
+__HOOK_BODY__: 'Most edits by an agent are never measured. autoresearch makes one change at a time, scores it, and keeps it only when the score goes up.'
+
+__FAILURES_TITLE__: 'Four ways an improvement goes wrong'
+__FAILURES_INTRO__: 'Each failure has one part of autoresearch built against it.'
+__FAILURES__:
+  - __NAME__: 'It changes many things at once'
+    __SEE__: 'A big edit lands, and nobody knows which part helped and which part hurt.'
+    __FIX__: 'One edit per iteration. Each edit is scored before the next one starts.'
+  - __NAME__: 'It grades its own work'
+    __SEE__: 'The agent that wrote the change also says that the change is better.'
+    __FIX__: 'A shell command scores the change, or blind judges compare it with the last kept version and do not know which one is new.'
+  - __NAME__: 'It keeps a change that made things worse'
+    __SEE__: 'A regression hides inside a run of good edits.'
+    __FIX__: 'A change that does not beat the last kept score is discarded, and the files go back to the last kept state.'
+  - __NAME__: 'It works on the wrong problem'
+    __SEE__: 'Effort goes to code that was fine, while the missing tests stay missing.'
+    __FIX__: '/autoresearch:harness-check scores project health in six categories and ranks what to fix first.'
+__RESEARCH_LINKS__:
+  - __NAME__: 'karpathy/autoresearch'
+    __URL__: 'https://github.com/karpathy/autoresearch'
+
+__BETS_TITLE__: 'What it bets on'
+__BETS_INTRO__: 'Each part exists because a model alone does not do this well. If models get better at it, the part can go.'
+__BETS__:
+  - __TITLE__: 'A score beats an opinion'
+    __BODY__: 'A number from a command, or a blind comparison, is harder to fool than the agent that made the edit.'
+  - __TITLE__: 'Small steps add up'
+    __BODY__: 'Many small kept edits move further than one large edit that nobody can check.'
+  - __TITLE__: 'Health can be measured'
+    __BODY__: 'Probes for code quality, tests, runtime, architecture, scriptability, and harness completeness show where the next fix pays the most.'
+
+__MODEL_TITLE__: 'Who does what'
+__MODEL__:
+  - __TITLE__: 'You set the goal and the score'
+    __BODY__: 'You name the files, the score, and when to stop. The loop does not start without a way to measure.'
+    __FOCAL__: true
+  - __TITLE__: 'The experimenter edits'
+    __BODY__: 'An agent makes one change, runs the eval, and keeps or discards the change.'
+  - __TITLE__: 'The judges compare'
+    __BODY__: 'For a criteria score, judge agents compare the new version with the last kept one. They do not know which version is new.'
+  - __TITLE__: 'The dashboard shows the run'
+    __BODY__: 'A local HTML page opens in your browser and reloads while the loop runs. It shows the best score, each iteration, and why the loop stopped.'
+
+__PIPELINE_TITLE__: 'One iteration, four steps'
+__STEPS__:
+  - __NAME__: 'Edit'
+    __BODY__: 'The experimenter makes one change to the target files.'
+  - __NAME__: 'Eval'
+    __BODY__: 'A shell command, blind judges, or both score the change.'
+  - __NAME__: 'Keep or discard'
+    __BODY__: 'A change that beats the last kept score stays. Any other change is undone.'
+  - __NAME__: 'Log'
+    __BODY__: 'The result goes into experiments.json, and the dashboard updates.'
+__LOOPS__:
+  - 'The loop repeats until your stop condition is true: a score threshold, a number of iterations, or no gain for a set number of tries.'
+  - 'If the loop stops early, the dashboard says so, and the chat has the reason.'
+
+__COMMANDS_TITLE__: 'Commands'
+__COMMANDS_INTRO__: 'Run the loop on anything you can score, or let the harness check find what to improve first.'
+__COMMAND_GROUPS__:
+  - __ICON__: 'refresh-cw'
+    __NAME__: 'Improve'
+    __NOTE__: 'The edit, eval, keep or discard loop.'
+    __VERBS__:
+      - __USAGE__: '/autoresearch:improve <goal>'
+        __BODY__: 'Set up the experiment, then run the loop with a live dashboard.'
+  - __ICON__: 'gauge'
+    __NAME__: 'Harness'
+    __NOTE__: 'Measure project health, then fix the top issue.'
+    __VERBS__:
+      - __USAGE__: '/autoresearch:harness-check'
+        __BODY__: 'Score the project in six categories and rank the improvements.'
+      - __USAGE__: '/autoresearch:harness-improvement'
+        __BODY__: 'Run the loop on the top-ranked issue, with an eval made from the probes.'
+      - __USAGE__: '/autoresearch:harness-build'
+        __BODY__: 'Add one harness part: a feedback loop, an eval loop, a sensor, or a context advisory.'
+
+__NEEDS_TITLE__: 'What it needs'
+__NEEDS__:
+  - 'Claude Code'
+  - 'git'
+  - 'jq'
+  - 'Python 3'
