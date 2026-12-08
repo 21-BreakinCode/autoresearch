@@ -1,3 +1,8 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Autoresearch Dashboard</title>
 <style>
     :root {
@@ -131,13 +136,22 @@
       .stat-card.hero { background: var(--surface-hero); }
       th { background: var(--bg); }
     }
+    .needs-you {
+      display: none; margin-bottom: 24px; padding: 14px 16px; border-radius: var(--radius);
+      border: 1px solid rgba(210, 153, 34, 0.35); background: rgba(210, 153, 34, 0.08);
+      color: var(--amber); font-size: 13px; line-height: 1.5;
+    }
+    .needs-you strong { display: block; margin-bottom: 4px; }
 </style>
+</head>
+<body>
 <div class="header">
     <h1>autoresearch dashboard</h1>
     <div class="goal" id="goal"></div>
     <div class="status" id="status"></div>
   </div>
 
+  <div class="needs-you" id="needsYou"><strong>Needs you</strong>The loop stopped. Read the last row, fix the cause, then run the command again.</div>
   <div class="summary" id="summary"></div>
 
   <div class="chart-container">
@@ -173,6 +187,10 @@
       : DATA.status.charAt(0).toUpperCase() + DATA.status.slice(1);
     statusEl.textContent = 'Status: ' + statusText;
     statusEl.className = 'status status-' + DATA.status;
+    if (DATA.status === 'paused' || DATA.status === 'error') {
+      document.getElementById('needsYou').style.display = 'block';
+    }
+    if (DATA.status === 'running') setTimeout(() => location.reload(), 10000);
 
 
     // Summary stats
@@ -217,9 +235,9 @@
       : 0;
 
     const cards = [
-      { label: 'Baseline', value: baselineScore !== null ? baselineScore : '—', cls: 'neutral' },
       { label: 'Best', value: bestScore !== null ? bestScore : '—', cls: 'positive' },
       { label: 'Improvement', value: improvement + '%', cls: parseFloat(improvement) > 0 ? 'positive' : 'neutral' },
+      { label: 'Baseline', value: baselineScore !== null ? baselineScore : '—', cls: 'neutral' },
       { label: 'Kept / Total', value: `${keptExperiments.length} / ${experiments.length}`, cls: 'neutral' },
     ];
     cards.forEach(c => {
@@ -316,3 +334,5 @@
       if (el) el.classList.toggle('open');
     }
   </script>
+</body>
+</html>

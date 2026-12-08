@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoresearch Harness</title>
+<style>
+  :root {
+    --bg: #0a0c10;
+    --surface: #161b22;
+    --hairline: rgba(255, 255, 255, 0.07);
+    --text: #c9d1d9;
+    --text-muted: #8b949e;
+    --text-dim: #6e7681;
+    --accent: #3987e5;
+    --green: #199e70;
+    --red: #e66767;
+    --amber: #d29922;
+    --radius: 12px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: var(--text); background: var(--bg); padding: 32px; min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  td, .score { font-variant-numeric: tabular-nums; }
+  h1 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+  .meta { font-size: 12px; color: var(--text-dim); margin-bottom: 24px; }
+  .hero {
+    display: inline-block; background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: var(--radius); padding: 18px 24px; margin-bottom: 28px;
+  }
+  .hero .label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .hero .score { font-size: 40px; font-weight: 600; margin-top: 4px; }
+  h2 { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 500; margin: 0 0 12px; }
+  section { margin-bottom: 28px; max-width: 100%; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border-radius: var(--radius); overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--hairline); font-size: 13px; }
+  th { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 500; }
+  .good { color: var(--green); }
+  .warn { color: var(--amber); }
+  .bad { color: var(--red); }
+  .dim { color: var(--text-dim); }
+  .empty { color: var(--green); font-size: 13px; }
+</style>
+</head>
+<body>
+  <h1>Harness health</h1>
+  <div class="meta" id="meta"></div>
+  <div class="hero"><div class="label">Overall score</div><div class="score" id="overall"></div></div>
+
+  <section>
+    <h2>Fix first (ranked by impact)</h2>
+    <div id="improvements"></div>
+  </section>
+
+  <section>
+    <h2>Score by category</h2>
+    <table><thead><tr><th>Category</th><th>Score</th><th>Tool</th></tr></thead><tbody id="probes"></tbody></table>
+  </section>
+
+  <script>
+    const DATA = {{DATA_JSON}};
+
+    function scoreClass(score) {
+      if (score == null) return 'dim';
+      return score >= 80 ? 'good' : score >= 50 ? 'warn' : 'bad';
+    }
+
+    // Builds a row from plain text cells, so data never becomes markup.
+    function row(cells) {
+      const tr = document.createElement('tr');
+      cells.forEach(([text, cls]) => {
+        const td = document.createElement('td');
+        td.textContent = text == null ? '—' : String(text);
+        if (cls) td.className = cls;
+        tr.appendChild(td);
+      });
+      return tr;
+    }
+
+    document.getElementById('meta').textContent =
+      [DATA.project, DATA.timestamp].filter(Boolean).join(' · ');
+    const overall = document.getElementById('overall');
+    overall.textContent = DATA.overall_score + ' / 100';
+    overall.className = 'score ' + scoreClass(DATA.overall_score);
+
+    const improvements = DATA.improvements || [];
+    const improvementsEl = document.getElementById('improvements');
+    if (improvements.length === 0) {
+      improvementsEl.innerHTML = '<p class="empty">No fixes needed. Every category scores 95 or higher.</p>';
+    } else {
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>#</th><th>Category</th><th>Score</th><th>What to fix</th><th>Est. iterations</th></tr></thead>';
+      const body = document.createElement('tbody');
+      improvements.forEach(item => body.appendChild(row([
+        [item.rank], [item.category], [item.score, scoreClass(item.score)],
+        [item.description], [item.estimated_iterations],
+      ])));
+      table.appendChild(body);
+      improvementsEl.appendChild(table);
+    }
+
+    const probesEl = document.getElementById('probes');
+    Object.entries(DATA.probes || {})
+      .sort(([, a], [, b]) => Number(Boolean(a.skipped)) - Number(Boolean(b.skipped)))
+      .forEach(([category, probe]) => probesEl.appendChild(row([
+        [category],
+        probe.skipped ? ['skipped', 'dim'] : [probe.score, scoreClass(probe.score)],
+        [probe.tool],
+      ])));
+  </script>
+</body>
+</html>

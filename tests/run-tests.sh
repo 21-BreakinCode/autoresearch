@@ -3,6 +3,7 @@ set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TEMPLATE="${PLUGIN_DIR}/templates/dashboard.html"
+HARNESS_TEMPLATE="${PLUGIN_DIR}/templates/harness.html"
 DASHBOARD_LIB="${PLUGIN_DIR}/lib/dashboard.sh"
 IMPROVE_COMMAND="${PLUGIN_DIR}/commands/improve.md"
 HARNESS_IMPROVEMENT_COMMAND="${PLUGIN_DIR}/commands/harness-improvement.md"
@@ -37,6 +38,10 @@ assert_not_contains() {
   ! grep -Fq -- "${unexpected_text}" "${file_path}"
 }
 
+assert_fails() {
+  ! "$@" 2>/dev/null
+}
+
 assert_frontmatter_tool() {
   local file_path="$1"
   local field_name="$2"
@@ -44,7 +49,7 @@ assert_frontmatter_tool() {
   grep -m 1 "^${field_name}:" "${file_path}" | grep -Fq "\"${tool_name}\""
 }
 
-printf 'Test: dashboard artifact fragment\n'
+printf 'Test: dashboard page template\n'
 assert "keeps the required title" assert_contains "${TEMPLATE}" "<title>Autoresearch Dashboard</title>"
 assert "uses an inline SVG chart" assert_contains "${TEMPLATE}" '<svg id="scoreChart" viewBox="0 0 720 220" role="img" aria-label="Score over iterations"></svg>'
 assert "sizes the SVG chart to its container" assert_contains "${TEMPLATE}" '#scoreChart { display: block; width: 100%; height: auto; }'
@@ -55,9 +60,14 @@ assert "shows the no-score message with visible text" assert_contains "${TEMPLAT
 assert "keeps gaps between missing score points" assert_contains "${TEMPLATE}" 'index === 0 || !points[index - 1]'
 assert "has no remote assets" bash -c '! grep -Eq "https?://|//cdn\." "$1"' _ "${TEMPLATE}"
 assert "has no Chart.js renderer" assert_not_contains "${TEMPLATE}" 'new Chart('
-assert "has no refresh markup" bash -c '! grep -Eqi "http-equiv=\\\"refresh\\\"|meta\\[http-equiv=\\\"refresh\\\"\\]" "$1"' _ "${TEMPLATE}"
-assert "has no page wrappers" bash -c '! grep -Eqi "<!doctype|<html|</html>|<head|</head>|<body|</body>" "$1"' _ "${TEMPLATE}"
-assert "has no dashboard open helper" assert_not_contains "${DASHBOARD_LIB}" 'ar_dashboard_open'
+assert "is a full HTML document" assert_contains "${TEMPLATE}" '<!DOCTYPE html>'
+assert "reloads only while running" assert_contains "${TEMPLATE}" "if (DATA.status === 'running') setTimeout(() => location.reload(), 10000);"
+assert "has a needs-you block" assert_contains "${TEMPLATE}" 'id="needsYou"'
+assert "has a page open helper" assert_contains "${DASHBOARD_LIB}" 'ar_page_open()'
+assert "harness page template exists" test -f "${HARNESS_TEMPLATE}"
+assert "harness page takes data" assert_contains "${HARNESS_TEMPLATE}" '{{DATA_JSON}}'
+assert "harness page handles no improvements" assert_contains "${HARNESS_TEMPLATE}" 'No fixes needed'
+assert "harness page has no remote assets" bash -c 'test -f "$1" && ! grep -Eq "https?://|//cdn\." "$1"' _ "${HARNESS_TEMPLATE}"
 
 printf 'Test: Artifact dashboard lifecycle instructions\n'
 assert "improve allows Artifact" assert_frontmatter_tool "${IMPROVE_COMMAND}" "allowed-tools" "Artifact"
@@ -109,6 +119,14 @@ printf '%s' '{"goal":"test goal"}' > .autoresearch/experiments.json
 source "${DASHBOARD_LIB}"
 ar_dashboard_generate
 assert "injects dashboard data" assert_contains "${AR_DASHBOARD_FILE}" '"goal":"test goal"'
+assert "harness page fails without harness.json" assert_fails ar_harness_page_generate
+printf '%s' '{"project":"demo","overall_score": 72,"probes":{},"improvements":[{"rank":1,"category":"lint","score":60,"impact":40,"description":"Fix 3 findings in lint","estimated_iterations":2}]}' > .autoresearch/harness.json
+ar_harness_page_generate
+assert "injects harness data" assert_contains "${AR_HARNESS_PAGE_FILE}" '"overall_score": 72'
+mkdir -p empty-bin
+OPEN_OUTPUT="$(PATH="${TEMPORARY_DIRECTORY}/empty-bin" ar_page_open .autoresearch/dashboard.html)" && OPEN_STATUS=0 || OPEN_STATUS=$?
+assert "page open succeeds with no opener" test "${OPEN_STATUS}" -eq 0
+assert "page open prints an absolute file URL" bash -c '[[ "$1" == "Page: file:///"*"/.autoresearch/dashboard.html" ]]' _ "${OPEN_OUTPUT}"
 cd "${ORIGINAL_DIRECTORY}"
 
 # Claude Code's Bash tool runs the user's login shell, often zsh, which has no
