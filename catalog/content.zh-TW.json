@@ -1,0 +1,10 @@
+{
+  "tagline": {
+    "text": "以評測驅動改進，並提供驅動它的 harness",
+    "translatedFrom": "Eval-driven improvement, plus the harness to drive it"
+  },
+  "summary": {
+    "text": "外掛由兩個部分組成一個循環。核心是「編輯 → 評測 → 保留或捨棄」引擎。引擎可以改進程式碼、提示詞或文件。引擎用 shell 指令、LLM 評審或兩者，為每次修改評分。進度顯示在本機 HTML 儀表板上，會在瀏覽器中開啟。Harness 建構器從六個類別衡量專案健康度。建構器會建立回饋循環、評測、感測器，以及管理脈絡的建議。然後，建構器用同一個循環修正排名最高的問題。",
+    "translatedFrom": "Two parts form one loop. An edit → eval → keep/discard engine improves code, prompts, or docs. It scores each change with a shell command, an LLM judge, or both. It shows progress in a local HTML dashboard that opens in the browser. A harness builder measures project health in six categories. It creates feedback loops, evals, sensors, and context management advisories. It then fixes the top-ranked issue through the same loop."
+  }
+}
