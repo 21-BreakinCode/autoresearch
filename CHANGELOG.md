@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.0 — 2026-12-08
+
+- **feat:** The dashboard is a local HTML file that opens in the browser and reloads while the loop runs. The Artifact publish steps are removed.
+- **feat:** `/autoresearch:harness-check` writes and opens `.autoresearch/harness.html`.
+- **docs:** The experimenter writes its reasoning in simple English with FACT and ASSUME tags. The final summary uses Done, Broken, Needs you, and Next.
+
 ## 2.3.1 — 2026-10-03
 
 - **fix:** libs now load when a command or skill sources them from zsh. They fall back to `$0` when `BASH_SOURCE` is unset, and functions use `AR_PLUGIN_DIR` and `AR_TEMPLATES_DIR` instead. Before this fix, sourcing from zsh outside the plugin failed with `BASH_SOURCE[0]: parameter not set`.
