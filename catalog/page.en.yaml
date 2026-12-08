@@ -1,5 +1,5 @@
 __META_TITLE__: 'autoresearch: improve code, prompts, or docs one measured change at a time'
-__META_DESC__: 'A Claude Code plugin that makes one change at a time, scores it with a command or blind judges, and keeps it only when the score goes up. It also scores project health and fixes the top issue.'
+__META_DESC__: 'A Claude Code plugin. It makes one change at a time, scores it with a command or blind judges, and keeps it only when the score goes up. It also scores project health and fixes the top issue.'
 __EYEBROW__: '$ /autoresearch:improve <goal>'
 __HOOK__: 'Your agent changed it. Did it get better?'
 __HOOK_BODY__: 'Most edits by an agent are never measured. autoresearch makes one change at a time, scores it, and keeps it only when the score goes up.'
