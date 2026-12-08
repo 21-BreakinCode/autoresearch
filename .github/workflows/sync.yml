@@ -1,0 +1,19 @@
+name: Sync catalog
+
+# Updates the 21-cc-plugins catalog in 21-BreakinCode/cc-plugins after a release.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".claude-plugin/plugin.json"
+      - "CHANGELOG.md"
+      - "catalog/**"
+      - "commands/**"
+      - "skills/**"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    uses: 21-BreakinCode/cc-plugins/.github/workflows/sync-plugin.yml@main
+    secrets:
+      CC_PLUGINS_TOKEN: ${{ secrets.CC_PLUGINS_TOKEN }}
