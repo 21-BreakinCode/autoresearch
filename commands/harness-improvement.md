@@ -1,6 +1,6 @@
 ---
 description: "Execute improvement loop on the top-ranked harness issue: auto-generates eval from probes and spawns the autoresearch:experimenter agent"
-allowed-tools: ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Agent", "Artifact", "AskUserQuestion"]
+allowed-tools: ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Agent", "AskUserQuestion"]
 ---
 
 # /autoresearch:harness-improvement
@@ -88,36 +88,27 @@ ar_log_set_baseline '{"score": '"${score}"'}'
 Print:
 > Running baseline... <score>/100
 
-## Step 8: Generate and Publish Initial Dashboard
+## Step 8: Generate and Open the Dashboard
 
 ```bash
 ar_dashboard_generate
+ar_page_open "${AR_DASHBOARD_FILE}"
 ```
 
 If `ar_dashboard_generate` fails, stop and report the error. Do NOT proceed.
 
-Read the complete `.autoresearch/dashboard.html` with Read before you call Artifact.
-
-Call Artifact with:
-- `file_path`: `.autoresearch/dashboard.html`
-- `favicon`: `📈`
-- `title`: `Autoresearch Dashboard`
-- `description`: `Live progress for the current autoresearch improvement run.`
-
-If the initial Artifact publish fails, stop and report the error. Do NOT proceed.
-
-Save the returned URL as `<dashboard_url>`.
+`ar_page_open` opens the page in the browser and prints `Page: file://<path>`. Save that URL as `<dashboard_page>`. The page reloads itself every 10 s while the loop runs, so later updates need only a new `ar_dashboard_generate`.
 
 ## Step 9: Hand Off to Experimenter Agent
 
 Tell the user:
-> Baseline established. Dashboard: <dashboard_url>. Starting the improvement loop.
+> Baseline established. Dashboard: <dashboard_page> (it reloads every 10 s while the loop runs). Starting the improvement loop.
 
 Then spawn the experimenter agent using the Agent tool with `subagent_type: "autoresearch:experimenter"`. Pass:
 1. The full content of `.autoresearch/program.md`
 2. The path to the project root
 3. The paths to the lib scripts (all under `${CLAUDE_PLUGIN_ROOT}/lib/`: probes.sh and harness.sh for probe-based evals, plus experiment-log.sh, eval.sh, dashboard.sh)
-4. The `<dashboard_url>` from the initial Artifact publish
+4. The `<dashboard_page>` URL that `ar_page_open` printed
 5. Instruction to read the experiment-loop skill (in this plugin) for the iteration protocol
 
 The experimenter agent (in autoresearch) handles the edit-eval-keep/discard loop from here.

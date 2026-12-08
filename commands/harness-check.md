@@ -12,6 +12,7 @@ You are the check command for the harness plugin. Your job is to scan the curren
 ```bash
 source "${CLAUDE_PLUGIN_ROOT}/lib/probes.sh"
 source "${CLAUDE_PLUGIN_ROOT}/lib/harness.sh"
+source "${CLAUDE_PLUGIN_ROOT}/lib/dashboard.sh"
 ```
 
 ## Step 2: Parse Arguments
@@ -55,10 +56,13 @@ If `--json` was specified:
 ar_harness_read
 ```
 
-Otherwise print the formatted scorecard:
+Otherwise print the formatted scorecard, then write and open the health page:
 ```bash
 ar_harness_print_scorecard
+ar_harness_page_generate && ar_page_open "${AR_HARNESS_PAGE_FILE}"
 ```
+
+The page shows the overall score first, then the ranked fixes, then the score of each category. If `ar_harness_page_generate` fails, report the error after the scorecard. The scorecard still stands.
 
 ## Step 7: Suggest Next Steps
 

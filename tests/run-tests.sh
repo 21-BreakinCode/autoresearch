@@ -69,40 +69,31 @@ assert "harness page takes data" assert_contains "${HARNESS_TEMPLATE}" '{{DATA_J
 assert "harness page handles no improvements" assert_contains "${HARNESS_TEMPLATE}" 'No fixes needed'
 assert "harness page has no remote assets" bash -c 'test -f "$1" && ! grep -Eq "https?://|//cdn\." "$1"' _ "${HARNESS_TEMPLATE}"
 
-printf 'Test: Artifact dashboard lifecycle instructions\n'
-assert "improve allows Artifact" assert_frontmatter_tool "${IMPROVE_COMMAND}" "allowed-tools" "Artifact"
-assert "harness-improvement allows Artifact" assert_frontmatter_tool "${HARNESS_IMPROVEMENT_COMMAND}" "allowed-tools" "Artifact"
-assert "improve publishes the initial dashboard" assert_contains "${IMPROVE_COMMAND}" 'Call Artifact with:'
-assert "improve initial publish uses dashboard path" assert_contains "${IMPROVE_COMMAND}" 'file_path`: `.autoresearch/dashboard.html`'
-assert "improve initial publish uses required favicon" assert_contains "${IMPROVE_COMMAND}" 'favicon`: `📈`'
-assert "improve initial publish uses required title" assert_contains "${IMPROVE_COMMAND}" 'title`: `Autoresearch Dashboard`'
-assert "improve initial publish uses required description" assert_contains "${IMPROVE_COMMAND}" 'Live progress for the current autoresearch improvement run.'
-assert "improve stops on initial Artifact failure" assert_contains "${IMPROVE_COMMAND}" 'If the initial Artifact publish fails, stop and report the error. Do not proceed to the loop.'
-assert "improve reads the dashboard before publishing" assert_contains "${IMPROVE_COMMAND}" 'Read the complete `.autoresearch/dashboard.html` with Read before you call Artifact.'
-assert "harness-improvement publishes the initial dashboard" assert_contains "${HARNESS_IMPROVEMENT_COMMAND}" 'Call Artifact with:'
-assert "harness-improvement initial publish uses dashboard path" assert_contains "${HARNESS_IMPROVEMENT_COMMAND}" 'file_path`: `.autoresearch/dashboard.html`'
-assert "harness-improvement initial publish uses required favicon" assert_contains "${HARNESS_IMPROVEMENT_COMMAND}" 'favicon`: `📈`'
-assert "harness-improvement initial publish uses required title" assert_contains "${HARNESS_IMPROVEMENT_COMMAND}" 'title`: `Autoresearch Dashboard`'
-assert "harness-improvement initial publish uses required description" assert_contains "${HARNESS_IMPROVEMENT_COMMAND}" 'Live progress for the current autoresearch improvement run.'
-assert "harness-improvement stops on initial Artifact failure" assert_contains "${HARNESS_IMPROVEMENT_COMMAND}" 'If the initial Artifact publish fails, stop and report the error. Do NOT proceed.'
-assert "harness-improvement reads the dashboard before publishing" assert_contains "${HARNESS_IMPROVEMENT_COMMAND}" 'Read the complete `.autoresearch/dashboard.html` with Read before you call Artifact.'
-assert "loop updates the stable dashboard path" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'file_path`: `.autoresearch/dashboard.html`'
-assert "loop updates the stable dashboard URL" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'url`: `<dashboard_url>`'
-assert "loop keeps the dashboard favicon" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'favicon`: `📈`'
-assert "loop retries a publish failure once" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'retry once'
-assert "loop reads the dashboard before publishing" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'Read the complete `.autoresearch/dashboard.html` with Read before you call Artifact.'
-assert "loop updates after normal iterations" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'After generation succeeds, follow the Dashboard Artifact Update procedure.'
-assert "loop updates after research regeneration" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'then follow the Dashboard Artifact Update procedure'
-assert "loop updates after final completion" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'Follow the Dashboard Artifact Update procedure after this final generation.'
-assert "loop reports the Artifact URL" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'Dashboard: <dashboard_url>'
-assert "loop has no auto-refresh instructions" assert_not_contains "${EXPERIMENT_LOOP_SKILL}" 'auto-refresh'
-assert "experimenter can use Artifact" assert_frontmatter_tool "${EXPERIMENTER_AGENT}" "tools" "Artifact"
+printf 'Test: local page lifecycle instructions\n'
+HARNESS_CHECK_COMMAND="${PLUGIN_DIR}/commands/harness-check.md"
+assert_no_frontmatter_tool() {
+  ! assert_frontmatter_tool "$@"
+}
+assert "improve does not allow Artifact" assert_no_frontmatter_tool "${IMPROVE_COMMAND}" "allowed-tools" "Artifact"
+assert "harness-improvement does not allow Artifact" assert_no_frontmatter_tool "${HARNESS_IMPROVEMENT_COMMAND}" "allowed-tools" "Artifact"
+assert "experimenter does not use Artifact" assert_no_frontmatter_tool "${EXPERIMENTER_AGENT}" "tools" "Artifact"
+for instruction_file in "${IMPROVE_COMMAND}" "${HARNESS_IMPROVEMENT_COMMAND}" "${HARNESS_CHECK_COMMAND}" "${EXPERIMENT_LOOP_SKILL}" "${EXPERIMENTER_AGENT}"; do
+  assert "$(basename "${instruction_file}") never names Artifact" assert_not_contains "${instruction_file}" 'Artifact'
+  assert "$(basename "${instruction_file}") has no dashboard URL" assert_not_contains "${instruction_file}" '<dashboard_url>'
+done
+assert "improve opens the dashboard" assert_contains "${IMPROVE_COMMAND}" 'ar_page_open "${AR_DASHBOARD_FILE}"'
+assert "harness-improvement opens the dashboard" assert_contains "${HARNESS_IMPROVEMENT_COMMAND}" 'ar_page_open "${AR_DASHBOARD_FILE}"'
+assert "harness-check writes its page" assert_contains "${HARNESS_CHECK_COMMAND}" 'ar_harness_page_generate'
+assert "harness-check opens its page" assert_contains "${HARNESS_CHECK_COMMAND}" 'ar_page_open "${AR_HARNESS_PAGE_FILE}"'
+assert "loop reports the local dashboard" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'Dashboard: file://'
+assert "experimenter has writing rules" assert_contains "${EXPERIMENTER_AGENT}" '## Writing rules'
+assert "experimenter tags facts" assert_contains "${EXPERIMENTER_AGENT}" 'FACT:'
+assert "experimenter tags guesses" assert_contains "${EXPERIMENTER_AGENT}" 'ASSUME:'
+for summary_label in 'Done:' 'Broken:' 'Needs you:' 'Next:'; do
+  assert "loop summary has ${summary_label}" assert_contains "${EXPERIMENT_LOOP_SKILL}" "${summary_label}"
+done
 assert "experimenter can spawn judges" assert_frontmatter_tool "${EXPERIMENTER_AGENT}" "tools" "Agent"
 assert "loop runs judges in the foreground" assert_contains "${EXPERIMENT_LOOP_SKILL}" '`run_in_background: false`'
-assert "experimenter uses the passed URL for updates" assert_contains "${EXPERIMENTER_AGENT}" 'url: <dashboard_url>` and `favicon: 📈'
-assert "experimenter reads the fallback dashboard before publishing" assert_contains "${EXPERIMENTER_AGENT}" 'Read the complete `.autoresearch/dashboard.html` with Read before you publish it.'
-assert "experimenter falls back to one publish" assert_contains "${EXPERIMENTER_AGENT}" 'publish `.autoresearch/dashboard.html` once with Artifact using `favicon: 📈`'
-assert "experimenter reuses the dashboard URL" assert_contains "${EXPERIMENTER_AGENT}" 'reuse it for every later update'
 
 printf 'Test: dashboard generation\n'
 TEMPORARY_DIRECTORY="$(mktemp -d)"

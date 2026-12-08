@@ -1,6 +1,6 @@
 ---
 description: "Iteratively improve any artifact using an edit-eval-keep/discard loop with live dashboard"
-allowed-tools: ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Agent", "Artifact", "AskUserQuestion", "WebSearch", "WebFetch"]
+allowed-tools: ["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"]
 ---
 
 # /autoresearch:improve
@@ -105,41 +105,32 @@ ar_log_set_baseline '{"<metric_name>": <score>}'
 
 For LLM-as-judge evals: the judges compare versions, so there is no absolute baseline score. Record `ar_log_set_baseline '{"better_votes": null}'`. For composite evals, add `"better_votes": null` after the shell metric.
 
-## Step 6: Generate and Publish Initial Dashboard
+## Step 6: Generate and Open the Dashboard
 
 ```bash
 source "${CLAUDE_PLUGIN_ROOT}/lib/dashboard.sh"
 ar_dashboard_generate
+ar_page_open "${AR_DASHBOARD_FILE}"
 ```
 
 If `ar_dashboard_generate` fails, stop and report the error. Do not proceed to the loop.
 
-Read the complete `.autoresearch/dashboard.html` with Read before you call Artifact.
-
-Call Artifact with:
-- `file_path`: `.autoresearch/dashboard.html`
-- `favicon`: `📈`
-- `title`: `Autoresearch Dashboard`
-- `description`: `Live progress for the current autoresearch improvement run.`
-
-If the initial Artifact publish fails, stop and report the error. Do not proceed to the loop.
-
-Save the returned URL as `<dashboard_url>`.
+`ar_page_open` opens the page in the browser and prints `Page: file://<path>`. Save that URL as `<dashboard_page>`. The page reloads itself every 10 s while the loop runs, so later updates need only a new `ar_dashboard_generate`.
 
 ## Step 7: Hand Off to Experimenter Agent
 
 Tell the user:
-> Baseline established. Dashboard: <dashboard_url>. Starting the improvement loop.
+> Baseline established. Dashboard: <dashboard_page> (it reloads every 10 s while the loop runs). Starting the improvement loop.
 
 Then spawn the experimenter agent:
 
-Use the Agent tool to spawn the `experimenter` agent with type from `agents/experimenter.md`. Pass the full content of `.autoresearch/program.md`, the path to `.autoresearch/experiments.json`, and `<dashboard_url>` as context in the prompt.
+Use the Agent tool to spawn the `experimenter` agent with type from `agents/experimenter.md`. Pass the full content of `.autoresearch/program.md`, the path to `.autoresearch/experiments.json`, and `<dashboard_page>` as context in the prompt.
 
 The prompt to the agent must include:
 1. The full program.md content
 2. The path to the project root
 3. The paths to the lib scripts (for dashboard generation)
-4. The `<dashboard_url>` from the initial Artifact publish
+4. The `<dashboard_page>` URL that `ar_page_open` printed
 5. Instruction to read the experiment-loop skill for the iteration protocol
 
 ## Important Notes
