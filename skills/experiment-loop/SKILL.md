@@ -110,6 +110,16 @@ A judge failure never falls back to scoring the edit yourself.
 
 Run the shell command first, then the blind paired judges. Log both. The shell metric decides keep or discard.
 
+**Eval guard (every eval method):**
+
+After the eval and before Compare, make sure that the eval files and `program.md` did not change:
+```bash
+source "${CLAUDE_PLUGIN_ROOT}/lib/eval-check.sh"
+ar_eval_guard
+```
+
+Exit 0: go on to Compare. Exit 1 prints one `changed: <path>` line for each changed file. Exit 2 means the fingerprint is gone. On exit 1 or 2, run `ar_snapshot_restore <target_files>`, then STOP (see Stopping Early, `error`) and report: "The eval changed during the loop: <changed lines>. Check the change, then run /autoresearch:improve again." Never record a new fingerprint to go on.
+
 ### 4. Compare
 
 **LLM-as-judge evals:** the tally's `keep` field is the decision. Skip the rest of this step.

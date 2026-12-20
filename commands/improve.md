@@ -42,6 +42,8 @@ Ask for any missing information, one question at a time. Skip questions where th
 If not specified, try to auto-detect from the goal and current project context (read nearby files, check what is relevant). If unclear, ask:
 > Which file(s) do I modify during the improvement loop?
 
+If a target is a skill, an agent, or a plugin, tell the user in one line: `/autoresearch:improve-agent` designs and tests the eval first. Then go on with improve. Many skill targets, such as a drawing skill, improve well without it.
+
 **Eval method details:**
 
 - Shell command: check the exact command and which metric name to extract from output.
@@ -54,6 +56,11 @@ If not specified, try to auto-detect from the goal and current project context (
 
 **Minimum gain (shell metrics only):**
 > What is the smallest gain in `<metric_name>` that counts? A gain at or below it is discarded. The default is 0: any gain counts. For a noisy metric such as a benchmark, use its run-to-run variation.
+
+**Eval files:**
+> Which files make up the eval? If one of them changes during the loop, the loop stops.
+
+Propose the files that the shell command names and the test files that it runs. For a judge eval, the criteria live in `program.md`, which the loop always guards. A target cannot be an eval file, because an edit to the eval changes the score without a better target. If a target is in the list, say so, and ask for another target or another eval.
 
 **Stopping condition:**
 > How does the loop stop?
@@ -104,6 +111,14 @@ ar_log_set_baseline '{"<metric_name>": <score>}'
 ```
 
 For LLM-as-judge evals: the judges compare versions, so there is no absolute baseline score. Record `ar_log_set_baseline '{"better_votes": null}'`. For composite evals, add `"better_votes": null` after the shell metric.
+
+Then record the eval files and `program.md`. The loop compares them after each eval:
+```bash
+source "${CLAUDE_PLUGIN_ROOT}/lib/eval-check.sh"
+ar_eval_fingerprint <eval_files> "${AR_PROGRAM_FILE}"
+```
+
+If `ar_eval_fingerprint` fails, stop and report the error. Do not proceed to the loop.
 
 ## Step 6: Generate and Open the Dashboard
 

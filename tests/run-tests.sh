@@ -3,10 +3,8 @@ set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TEMPLATE="${PLUGIN_DIR}/templates/dashboard.html"
-HARNESS_TEMPLATE="${PLUGIN_DIR}/templates/harness.html"
 DASHBOARD_LIB="${PLUGIN_DIR}/lib/dashboard.sh"
 IMPROVE_COMMAND="${PLUGIN_DIR}/commands/improve.md"
-HARNESS_IMPROVEMENT_COMMAND="${PLUGIN_DIR}/commands/harness-improvement.md"
 EXPERIMENT_LOOP_SKILL="${PLUGIN_DIR}/skills/experiment-loop/SKILL.md"
 EXPERIMENTER_AGENT="${PLUGIN_DIR}/agents/experimenter.md"
 
@@ -64,27 +62,18 @@ assert "is a full HTML document" assert_contains "${TEMPLATE}" '<!DOCTYPE html>'
 assert "reloads only while running" assert_contains "${TEMPLATE}" "if (DATA.status === 'running') setTimeout(() => location.reload(), 10000);"
 assert "has a needs-you block" assert_contains "${TEMPLATE}" 'id="needsYou"'
 assert "has a page open helper" assert_contains "${DASHBOARD_LIB}" 'ar_page_open()'
-assert "harness page template exists" test -f "${HARNESS_TEMPLATE}"
-assert "harness page takes data" assert_contains "${HARNESS_TEMPLATE}" '{{DATA_JSON}}'
-assert "harness page handles no improvements" assert_contains "${HARNESS_TEMPLATE}" 'No fixes needed'
-assert "harness page has no remote assets" bash -c 'test -f "$1" && ! grep -Eq "https?://|//cdn\." "$1"' _ "${HARNESS_TEMPLATE}"
 
 printf 'Test: local page lifecycle instructions\n'
-HARNESS_CHECK_COMMAND="${PLUGIN_DIR}/commands/harness-check.md"
 assert_no_frontmatter_tool() {
   ! assert_frontmatter_tool "$@"
 }
 assert "improve does not allow Artifact" assert_no_frontmatter_tool "${IMPROVE_COMMAND}" "allowed-tools" "Artifact"
-assert "harness-improvement does not allow Artifact" assert_no_frontmatter_tool "${HARNESS_IMPROVEMENT_COMMAND}" "allowed-tools" "Artifact"
 assert "experimenter does not use Artifact" assert_no_frontmatter_tool "${EXPERIMENTER_AGENT}" "tools" "Artifact"
-for instruction_file in "${IMPROVE_COMMAND}" "${HARNESS_IMPROVEMENT_COMMAND}" "${HARNESS_CHECK_COMMAND}" "${EXPERIMENT_LOOP_SKILL}" "${EXPERIMENTER_AGENT}"; do
+for instruction_file in "${IMPROVE_COMMAND}" "${EXPERIMENT_LOOP_SKILL}" "${EXPERIMENTER_AGENT}"; do
   assert "$(basename "${instruction_file}") never names Artifact" assert_not_contains "${instruction_file}" 'Artifact'
   assert "$(basename "${instruction_file}") has no dashboard URL" assert_not_contains "${instruction_file}" '<dashboard_url>'
 done
 assert "improve opens the dashboard" assert_contains "${IMPROVE_COMMAND}" 'ar_page_open "${AR_DASHBOARD_FILE}"'
-assert "harness-improvement opens the dashboard" assert_contains "${HARNESS_IMPROVEMENT_COMMAND}" 'ar_page_open "${AR_DASHBOARD_FILE}"'
-assert "harness-check writes its page" assert_contains "${HARNESS_CHECK_COMMAND}" 'ar_harness_page_generate'
-assert "harness-check opens its page" assert_contains "${HARNESS_CHECK_COMMAND}" 'ar_page_open "${AR_HARNESS_PAGE_FILE}"'
 assert "loop reports the local dashboard" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'Dashboard: file://'
 assert "experimenter has writing rules" assert_contains "${EXPERIMENTER_AGENT}" '## Writing rules'
 assert "experimenter tags facts" assert_contains "${EXPERIMENTER_AGENT}" 'FACT:'
@@ -93,7 +82,6 @@ assert "loop marks an error stop" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar
 assert "loop marks a stop that waits for the user" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar_log_set_status "paused"'
 assert "needs-you text points to the chat" assert_contains "${TEMPLATE}" 'The chat has the reason.'
 assert "expanded rows survive the reload" assert_contains "${TEMPLATE}" "sessionStorage.setItem('openRows'"
-assert "harness page handles no scored category" assert_contains "${HARNESS_TEMPLATE}" 'No category could be scored.'
 for summary_label in 'Done:' 'Broken:' 'Needs you:' 'Next:'; do
   assert "loop summary has ${summary_label}" assert_contains "${EXPERIMENT_LOOP_SKILL}" "${summary_label}"
 done
@@ -118,21 +106,148 @@ assert "injects dashboard data" assert_contains "${AR_DASHBOARD_FILE}" '"goal":"
 printf '%s' '{"goal":"g","reasoning":"moved </script> tag"}' > .autoresearch/experiments.json
 ar_dashboard_generate
 assert "escapes a closing script tag in the data" assert_contains "${AR_DASHBOARD_FILE}" 'moved <\/script> tag'
-assert "harness page fails without harness.json" assert_fails ar_harness_page_generate
-printf '%s' '{"project":"demo","overall_score": 72,"probes":{},"improvements":[{"rank":1,"category":"lint","score":60,"impact":40,"description":"Fix 3 findings in lint","estimated_iterations":2}]}' > .autoresearch/harness.json
-ar_harness_page_generate
-assert "injects harness data" assert_contains "${AR_HARNESS_PAGE_FILE}" '"overall_score": 72'
 mkdir -p empty-bin
 OPEN_OUTPUT="$(PATH="${TEMPORARY_DIRECTORY}/empty-bin" ar_page_open .autoresearch/dashboard.html)" && OPEN_STATUS=0 || OPEN_STATUS=$?
 assert "page open succeeds with no opener" test "${OPEN_STATUS}" -eq 0
 assert "page open prints an absolute file URL" bash -c '[[ "$1" == "Page: file:///"*"/.autoresearch/dashboard.html" ]]' _ "${OPEN_OUTPUT}"
 cd "${ORIGINAL_DIRECTORY}"
 
+EVAL_CHECK_LIB="${PLUGIN_DIR}/lib/eval-check.sh"
+EVAL_CHECK_FIXTURES="${PLUGIN_DIR}/tests/fixtures/eval-check"
+
+assert_exit_code() {
+  local expected_code="$1"
+  shift
+  local actual_code=0
+  "$@" >/dev/null 2>&1 || actual_code=$?
+  [ "${actual_code}" -eq "${expected_code}" ]
+}
+
+new_eval_project() {
+  local project_dir="${TEMPORARY_DIRECTORY}/$1"
+  mkdir -p "${project_dir}"
+  cp -R "${EVAL_CHECK_FIXTURES}/project/." "${project_dir}/"
+  printf '%s' "${project_dir}"
+}
+
+printf 'Test: known answers\n'
+# shellcheck disable=SC1090
+source "${EVAL_CHECK_LIB}"
+cd "$(new_eval_project answers-project)"
+SIZE_ANSWERS="${EVAL_CHECK_FIXTURES}/answers-size"
+assert "a right answer exits 0" assert_exit_code 0 \
+  ar_eval_answers "${SIZE_ANSWERS}" 'bash eval/size-checked.sh' size lower_is_better
+assert "a wrong answer exits 1" assert_exit_code 1 \
+  ar_eval_answers "${SIZE_ANSWERS}" 'bash eval/size.sh' size lower_is_better
+assert "the wrong answer is marked wrong in the JSON" bash -c \
+  'source "$1" && answers_json="$(ar_eval_answers "$2" "bash eval/size.sh" size lower_is_better 2>/dev/null)" || true; printf "%s" "${answers_json}" | python3 -c "import json,sys; d=json.load(sys.stdin); a=d[\"answers\"][0]; sys.exit(0 if (a[\"name\"], a[\"actual\"], a[\"right\"], d[\"right\"], d[\"total\"]) == (\"null-empty\", \"better\", False, 0, 1) else 1)"' \
+  _ "${EVAL_CHECK_LIB}" "${SIZE_ANSWERS}"
+assert "no-score counts as right for worse" assert_exit_code 0 \
+  ar_eval_answers "${SIZE_ANSWERS}" 'bash eval/crash-on-empty.sh' size lower_is_better
+assert "the target is byte-identical after an eval that exits non-zero" \
+  cmp -s notes.md "${EVAL_CHECK_FIXTURES}/project/notes.md"
+assert "a pass eval grades a fail answer right" assert_exit_code 0 \
+  ar_eval_answers "${EVAL_CHECK_FIXTURES}/answers-pass" 'bash eval/heading.sh'
+assert "an eval that cannot tell the answer from the target is wrong" assert_exit_code 1 \
+  ar_eval_answers "${SIZE_ANSWERS}" 'echo "size: 5"' size lower_is_better
+mkdir -p "${TEMPORARY_DIRECTORY}/answers-dotdot/null-link"
+printf 'worse\n' > "${TEMPORARY_DIRECTORY}/answers-dotdot/null-link/expect"
+ln -s ../../outside.md "${TEMPORARY_DIRECTORY}/answers-dotdot/null-link/notes.md"
+assert "a .. path exits 2" assert_exit_code 2 \
+  ar_eval_answers "${TEMPORARY_DIRECTORY}/answers-dotdot" 'bash eval/size-checked.sh' size lower_is_better
+mkdir -p "${TEMPORARY_DIRECTORY}/answers-absolute/null-link"
+printf 'worse\n' > "${TEMPORARY_DIRECTORY}/answers-absolute/null-link/expect"
+ln -s /etc/hosts "${TEMPORARY_DIRECTORY}/answers-absolute/null-link/notes.md"
+assert "an absolute path exits 2" assert_exit_code 2 \
+  ar_eval_answers "${TEMPORARY_DIRECTORY}/answers-absolute" 'bash eval/size-checked.sh' size lower_is_better
+mkdir -p "${TEMPORARY_DIRECTORY}/outside" "${TEMPORARY_DIRECTORY}/answers-escape/null-out/out"
+ln -s "${TEMPORARY_DIRECTORY}/outside" out
+printf 'worse\n' > "${TEMPORARY_DIRECTORY}/answers-escape/null-out/expect"
+: > "${TEMPORARY_DIRECTORY}/answers-escape/null-out/out/written.md"
+assert "a target outside the project exits 2" assert_exit_code 2 \
+  ar_eval_answers "${TEMPORARY_DIRECTORY}/answers-escape" 'bash eval/size-checked.sh' size lower_is_better
+assert "nothing is written outside the project" test ! -e "${TEMPORARY_DIRECTORY}/outside/written.md"
+assert "a missing metric for better or worse exits 2" assert_exit_code 2 \
+  ar_eval_answers "${SIZE_ANSWERS}" 'bash eval/size-checked.sh'
+mkdir -p "${TEMPORARY_DIRECTORY}/answers-new-folder/null-new/added"
+printf 'worse\n' > "${TEMPORARY_DIRECTORY}/answers-new-folder/null-new/expect"
+: > "${TEMPORARY_DIRECTORY}/answers-new-folder/null-new/notes.md"
+printf 'extra\n' > "${TEMPORARY_DIRECTORY}/answers-new-folder/null-new/added/extra.md"
+ar_eval_answers "${TEMPORARY_DIRECTORY}/answers-new-folder" 'bash eval/size-checked.sh' size lower_is_better >/dev/null 2>&1 || true
+assert "a folder made for a new answer file is removed after the run" test ! -e added
+SLOW_ANSWERS="${TEMPORARY_DIRECTORY}/answers-slow"
+mkdir -p "${SLOW_ANSWERS}/null-empty"
+printf 'worse\n' > "${SLOW_ANSWERS}/null-empty/expect"
+: > "${SLOW_ANSWERS}/null-empty/notes.md"
+ar_eval_answers "${SLOW_ANSWERS}" 'if [ ! -s notes.md ]; then sleep 10; fi; bash eval/size-checked.sh' size lower_is_better >/dev/null 2>&1 &
+SLOW_RUN_PID=$!
+for _ in $(seq 100); do [ -s notes.md ] || break; sleep 0.1; done
+pkill -TERM -f "answers ${SLOW_ANSWERS}" || true
+wait "${SLOW_RUN_PID}" 2>/dev/null || true
+assert "the target is byte-identical after SIGTERM during a run" \
+  cmp -s notes.md "${EVAL_CHECK_FIXTURES}/project/notes.md"
+cd "${ORIGINAL_DIRECTORY}"
+
+printf 'Test: eval noise\n'
+mkdir -p "${TEMPORARY_DIRECTORY}/noise-state"
+assert "three runs of 10, 12, and 11 give the spread 2" bash -c \
+  'source "$1" && ar_eval_noise "bash \"$2\" \"$3\"" score 3 | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d[\"values\"] == [10, 12, 11] and d[\"spread\"] == 2 else 1)"' \
+  _ "${EVAL_CHECK_LIB}" "${EVAL_CHECK_FIXTURES}/noise.sh" "${TEMPORARY_DIRECTORY}/noise-state"
+
+printf 'Test: eval guard\n'
+cd "$(new_eval_project guard-project)"
+mkdir -p .autoresearch
+printf '# Experiment Program\n' > .autoresearch/program.md
+ar_eval_fingerprint eval/size.sh .autoresearch/program.md
+assert "unchanged eval files exit 0" assert_exit_code 0 ar_eval_guard
+printf '# changed\n' >> eval/size.sh
+GUARD_OUTPUT="$(ar_eval_guard 2>&1)" && GUARD_STATUS=0 || GUARD_STATUS=$?
+assert "a changed eval file exits 1" test "${GUARD_STATUS}" -eq 1
+assert "the guard names the changed file" bash -c '[[ "$1" == *"eval/size.sh"* ]]' _ "${GUARD_OUTPUT}"
+assert "the guard does not name an unchanged file" bash -c '[[ "$1" != *"program.md"* ]]' _ "${GUARD_OUTPUT}"
+assert "a missing fingerprint exits 2" bash -c \
+  'cd "$1" && rm -f .autoresearch/eval-fingerprint.txt && source "$2" && { ar_eval_guard >/dev/null 2>&1 && guard_status=0 || guard_status=$?; [ "${guard_status}" -eq 2 ]; }' \
+  _ "$(pwd)" "${EVAL_CHECK_LIB}"
+cd "${ORIGINAL_DIRECTORY}"
+
+printf 'Test: eval-design skill text\n'
+EVAL_DESIGN_SKILL="${PLUGIN_DIR}/skills/eval-design/SKILL.md"
+assert "skill has a name and a description" bash -c \
+  'grep -q "^name: eval-design$" "$1" && grep -q "^description: " "$1"' _ "${EVAL_DESIGN_SKILL}"
+for decision_id in T0 T1 T2 T3 T4 T5 T6 T7 T8 T9; do
+  assert "skill walks decision ${decision_id}" grep -q "^### ${decision_id} " "${EVAL_DESIGN_SKILL}"
+done
+assert "skill runs the known answers" assert_contains "${EVAL_DESIGN_SKILL}" 'ar_eval_answers'
+assert "skill measures the noise" assert_contains "${EVAL_DESIGN_SKILL}" 'ar_eval_noise'
+
+printf 'Test: improve-agent text\n'
+IMPROVE_AGENT_COMMAND="${PLUGIN_DIR}/commands/improve-agent.md"
+assert "improve-agent has a description" grep -q '^description: ' "${IMPROVE_AGENT_COMMAND}"
+assert "improve-agent loads the eval-design skill" \
+  assert_contains "${IMPROVE_AGENT_COMMAND}" '${CLAUDE_PLUGIN_ROOT}/skills/eval-design/SKILL.md'
+assert "improve-agent hands off to improve" \
+  assert_contains "${IMPROVE_AGENT_COMMAND}" '${CLAUDE_PLUGIN_ROOT}/commands/improve.md'
+assert "improve-agent does not start the loop on a wrong known answer" \
+  assert_contains "${IMPROVE_AGENT_COMMAND}" 'do not start the loop'
+
+printf 'Test: improve text\n'
+PROGRAM_TEMPLATE="${PLUGIN_DIR}/templates/program.template.md"
+assert "improve asks for the eval files" assert_contains "${IMPROVE_COMMAND}" '**Eval files:**'
+assert "improve refuses a target that is an eval file" assert_contains "${IMPROVE_COMMAND}" 'A target cannot be an eval file'
+assert "improve records the eval fingerprint" assert_contains "${IMPROVE_COMMAND}" 'ar_eval_fingerprint'
+assert "improve hints at improve-agent for a skill, agent, or plugin target" \
+  assert_contains "${IMPROVE_COMMAND}" '`/autoresearch:improve-agent` designs and tests the eval first'
+assert "the loop runs the eval guard" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar_eval_guard'
+assert "the experimenter never edits an eval file" assert_contains "${EXPERIMENTER_AGENT}" 'Never edit an eval file'
+assert "program.md lists the eval files" assert_contains "${PROGRAM_TEMPLATE}" '## Eval Files'
+assert "program.md says to stop the loop before an edit" \
+  assert_contains "${PROGRAM_TEMPLATE}" 'To change the experiment, stop the loop, edit this file, and run improve again.'
+
 # Claude Code's Bash tool runs the user's login shell, often zsh, which has no
 # BASH_SOURCE. Each lib must still find its siblings from outside the plugin.
 printf 'Test: libs load from zsh outside the plugin\n'
 if command -v zsh >/dev/null 2>&1; then
-  for lib_name in common eval experiment-log dashboard judge probes harness build; do
+  for lib_name in common eval experiment-log dashboard judge eval-check; do
     assert "${lib_name}.sh resolves the plugin dir under zsh" bash -c \
       'cd "$1" && zsh -c "source \"\$1\" 2>/dev/null && [ \"\$AR_PLUGIN_DIR\" = \"\$2\" ]" _ "$2" "$3"' \
       _ "${TEMPORARY_DIRECTORY}" "${PLUGIN_DIR}/lib/${lib_name}.sh" "${PLUGIN_DIR}"
@@ -140,9 +255,6 @@ if command -v zsh >/dev/null 2>&1; then
   assert "judge.sh loads snapshot.sh under zsh" bash -c \
     'cd "$1" && zsh -c "source \"\$1\" 2>/dev/null && whence ar_snapshot_save >/dev/null" _ "$2"' \
     _ "${TEMPORARY_DIRECTORY}" "${PLUGIN_DIR}/lib/judge.sh"
-  assert "build.sh finds its templates under zsh" bash -c \
-    'cd "$1" && [ "$(zsh -c "source \"\$1\" 2>/dev/null && ar_harness_templates_dir" _ "$2")" = "$3" ]' \
-    _ "${TEMPORARY_DIRECTORY}" "${PLUGIN_DIR}/lib/build.sh" "${PLUGIN_DIR}/templates/harness-components"
 else
   printf '  SKIP  zsh not installed\n'
 fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local HTML pages for autoresearch: the run dashboard and the harness scorecard
+# Local HTML page for autoresearch: the run dashboard
 
 source "$(dirname "${BASH_SOURCE[0]:-$0}")/common.sh"
 
@@ -40,11 +40,6 @@ PYEOF
 # Writes .autoresearch/dashboard.html from experiments.json
 ar_dashboard_generate() {
   _ar_render_template "${AR_TEMPLATES_DIR}/dashboard.html" "${AR_EXPERIMENTS_FILE}" "${AR_DASHBOARD_FILE}"
-}
-
-# Writes .autoresearch/harness.html from harness.json
-ar_harness_page_generate() {
-  _ar_render_template "${AR_TEMPLATES_DIR}/harness.html" "${AR_HARNESS_FILE}" "${AR_HARNESS_PAGE_FILE}"
 }
 
 # ar_page_open <file>
