@@ -209,6 +209,26 @@ assert "a missing fingerprint exits 2" bash -c \
   _ "$(pwd)" "${EVAL_CHECK_LIB}"
 cd "${ORIGINAL_DIRECTORY}"
 
+printf 'Test: eval-design skill text\n'
+EVAL_DESIGN_SKILL="${PLUGIN_DIR}/skills/eval-design/SKILL.md"
+assert "skill has a name and a description" bash -c \
+  'grep -q "^name: eval-design$" "$1" && grep -q "^description: " "$1"' _ "${EVAL_DESIGN_SKILL}"
+for decision_id in T0 T1 T2 T3 T4 T5 T6 T7 T8 T9; do
+  assert "skill walks decision ${decision_id}" grep -q "^### ${decision_id} " "${EVAL_DESIGN_SKILL}"
+done
+assert "skill runs the known answers" assert_contains "${EVAL_DESIGN_SKILL}" 'ar_eval_answers'
+assert "skill measures the noise" assert_contains "${EVAL_DESIGN_SKILL}" 'ar_eval_noise'
+
+printf 'Test: improve-agent text\n'
+IMPROVE_AGENT_COMMAND="${PLUGIN_DIR}/commands/improve-agent.md"
+assert "improve-agent has a description" grep -q '^description: ' "${IMPROVE_AGENT_COMMAND}"
+assert "improve-agent loads the eval-design skill" \
+  assert_contains "${IMPROVE_AGENT_COMMAND}" '${CLAUDE_PLUGIN_ROOT}/skills/eval-design/SKILL.md'
+assert "improve-agent hands off to improve" \
+  assert_contains "${IMPROVE_AGENT_COMMAND}" '${CLAUDE_PLUGIN_ROOT}/commands/improve.md'
+assert "improve-agent does not start the loop on a wrong known answer" \
+  assert_contains "${IMPROVE_AGENT_COMMAND}" 'do not start the loop'
+
 # Claude Code's Bash tool runs the user's login shell, often zsh, which has no
 # BASH_SOURCE. Each lib must still find its siblings from outside the plugin.
 printf 'Test: libs load from zsh outside the plugin\n'
