@@ -18,9 +18,10 @@ AR_EVAL_FINGERPRINT_FILE="${AR_AUTORESEARCH_DIR}/eval-fingerprint.txt"
 # paths of the files it replaces, and its expect file holds pass, fail,
 # better, or worse. better and worse compare <metric> with a baseline run on
 # the current files. direction is higher_is_better (default) or
-# lower_is_better. Every replaced file is restored, also on an error.
+# lower_is_better. Every replaced file is restored, also on an error, Ctrl-C,
+# SIGTERM, or SIGHUP.
 # Prints one JSON object. Exit: 0 every answer right, 1 a wrong answer,
-# 2 bad input.
+# 2 bad input, 130 stopped by a signal (files restored).
 ar_eval_answers() {
   _ar_eval_check_py answers "$@"
 }

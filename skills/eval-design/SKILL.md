@@ -73,7 +73,7 @@ source "${CLAUDE_PLUGIN_ROOT}/lib/eval-check.sh"
 ar_eval_answers "eval/<name>/answers" "<eval command>" "<metric>" "<higher_is_better|lower_is_better>"
 ```
 
-Leave out the metric and the direction for a pass/fail eval. The run restores every replaced file, also after an error. Exit 0 means every answer is right, 1 means a wrong answer, and 2 means bad input. An eval that prints no score counts as right for `worse` and `fail`, because it did not reward the answer.
+Leave out the metric and the direction for a pass/fail eval. The run restores every replaced file, also after an error or a stop by a signal. Exit 0 means every answer is right, 1 means a wrong answer, 2 means bad input, and 130 means a signal stopped the run. An eval that prints no score counts as right for `worse` and `fail`, because it did not reward the answer.
 
 For a judge eval, record "N/A": each answer costs three judge calls.
 
