@@ -1,8 +1,8 @@
 # autoresearch
 
-> Eval-driven improvement, plus the harness to drive it
+> Eval-driven improvement, with an eval you test first
 
-Two parts form one loop. An edit → eval → keep/discard engine improves code, prompts, or docs. It scores each change with a shell command, an LLM judge, or both. It shows progress in a local HTML dashboard that opens in the browser. A harness builder measures project health in six categories. It creates feedback loops, evals, sensors, and context management advisories. It then fixes the top-ranked issue through the same loop.
+Two commands share one loop. /autoresearch:improve makes one change at a time to code, prompts, or docs. It scores each change with a shell command, blind LLM judges, or both. Only a change that raises the score stays. A local HTML dashboard shows the run. If the eval changes during the run, the loop stops. /autoresearch:improve-agent first designs the eval of an agent or skill. It walks the eval decisions, writes them down, and tests the eval with known-bad versions. Then it runs the same loop.
 
 ## Install
 
@@ -12,10 +12,8 @@ claude plugin install autoresearch@21-cc-plugins
 
 ## Commands
 
-- **`/autoresearch:harness-build`** — Menu-driven scaffolder for harness components: feedback loop, eval loop, sensor, or context-mgmt advisory. Writes Tier-1 artifacts into your project's .claude/.
-- **`/autoresearch:harness-check`** — Scan project health across code quality, tests, runtime, architecture, scriptability, and harness completeness. Produces a scored harness report with impact-ranked improvements
-- **`/autoresearch:harness-improvement`** — Execute improvement loop on the top-ranked harness issue: auto-generates eval from probes and spawns the autoresearch:experimenter agent
-- **`/autoresearch:improve`** — Iteratively improve any artifact using an edit-eval-keep/discard loop with live dashboard
+- **`/autoresearch:improve`**: Iteratively improve any artifact using an edit-eval-keep/discard loop with live dashboard
+- **`/autoresearch:improve-agent`**: Improve an agent or skill: design its eval with the eval-design skill, test the eval with known answers, then run the improve loop
 
 ---
 

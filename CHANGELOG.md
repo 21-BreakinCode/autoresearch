@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0 — 2026-12-20
+
+- **feat:** `/autoresearch:improve-agent` improves an agent or skill in two phases. It designs the eval with the new `eval-design` skill, then runs the improve loop with that eval.
+- **feat:** The `eval-design` skill walks the eval decisions T0 to T9 and writes `eval/<name>/EVAL.md`. It measures the run-to-run noise of a shell eval and tests the eval with known answers before the loop trusts it.
+- **feat:** `lib/eval-check.sh` adds `ar_eval_answers`, `ar_eval_noise`, `ar_eval_fingerprint`, and `ar_eval_guard`.
+- **feat:** `/autoresearch:improve` asks which files make up the eval and refuses a target that is an eval file. If an eval file or `program.md` changes during the run, the loop stops with status `error`.
+- **feat:** For a skill, agent, or plugin target, `/autoresearch:improve` points to `/autoresearch:improve-agent` in one line, then goes on.
+- **refactor:** BREAKING: remove `/autoresearch:harness-check`, `/autoresearch:harness-build`, `/autoresearch:harness-improvement`, the `harness-probes` skill, `lib/probes.sh`, `lib/harness.sh`, `lib/build.sh`, and their templates and tests.
+
 ## 2.4.0 — 2026-12-08
 
 - **feat:** The dashboard is a local HTML file that opens in the browser and reloads while the loop runs. The Artifact publish steps are removed.

@@ -1,5 +1,5 @@
 __META_TITLE__: 'autoresearch：一次改一處，每次都量分數'
-__META_DESC__: 'Claude Code 外掛。它一次做一個修改，用指令或盲評審打分數，分數變高才保留。它也幫專案健康度打分數，並修正排名第一的問題。'
+__META_DESC__: 'Claude Code 外掛。它一次做一個修改，用指令或盲評審打分數，分數變高才保留。遇到 agent 或 skill，它會先設計並測試評測。'
 __EYEBROW__: '$ /autoresearch:improve <目標>'
 __HOOK__: 'Agent 改了它。它真的變好了嗎？'
 __HOOK_BODY__: 'Agent 做的修改大多沒有被量過。autoresearch 一次只做一個修改，先打分數，分數變高才保留。'
@@ -16,9 +16,9 @@ __FAILURES__:
   - __NAME__: '留下變差的修改'
     __SEE__: '一個退步藏在一串好修改裡。'
     __FIX__: '沒有超過上一個保留分數的修改會被捨棄，檔案回到上一個保留狀態。'
-  - __NAME__: '改錯了地方'
-    __SEE__: '力氣花在本來沒問題的程式碼上，缺的測試還是缺。'
-    __FIX__: '/autoresearch:harness-check 從六個類別為專案健康度打分數，並排出先修哪一個。'
+  - __NAME__: '相信壞掉的評測'
+    __SEE__: '評測把空檔案評得比較好，每個保留的修改都往那裡走。'
+    __FIX__: '/autoresearch:improve-agent 在循環開始前，先用已知的壞版本測試評測。如果評測在執行中被改動，循環會停止。'
 __RESEARCH_LINKS__:
   - __NAME__: 'karpathy/autoresearch'
     __URL__: 'https://github.com/karpathy/autoresearch'
@@ -30,8 +30,8 @@ __BETS__:
     __BODY__: '指令給的數字或盲比較，比做修改的 agent 更難被騙。'
   - __TITLE__: '小步會累積'
     __BODY__: '很多個被保留的小修改，走得比一個沒人能檢查的大修改更遠。'
-  - __TITLE__: '健康度可以量'
-    __BODY__: '探針檢查程式碼品質、測試、執行環境、架構、可腳本化與 harness 完整度，指出下一個修正最值得放在哪裡。'
+  - __TITLE__: '先測考卷'
+    __BODY__: '把已知的壞版本評成好的評測，就是壞掉的評測。已知答案會在循環相信分數之前找出這個問題。'
 
 __MODEL_TITLE__: '誰做什麼'
 __MODEL__:
@@ -60,7 +60,7 @@ __LOOPS__:
   - '如果循環提早停止，儀表板會標出來，原因寫在對話中。'
 
 __COMMANDS_TITLE__: '指令'
-__COMMANDS_INTRO__: '對任何能打分數的東西執行循環，或讓 harness 檢查先找出該改什麼。'
+__COMMANDS_INTRO__: '對任何能打分數的東西執行循環。遇到 agent 或 skill，先設計並測試評測。'
 __COMMAND_GROUPS__:
   - __ICON__: 'refresh-cw'
     __NAME__: '改進'
@@ -69,15 +69,11 @@ __COMMAND_GROUPS__:
       - __USAGE__: '/autoresearch:improve <目標>'
         __BODY__: '設定實驗，再用即時儀表板執行循環。'
   - __ICON__: 'gauge'
-    __NAME__: 'Harness'
-    __NOTE__: '量專案健康度，再修正排名第一的問題。'
+    __NAME__: '改進 agent'
+    __NOTE__: '設計評測、測試它，再執行循環。'
     __VERBS__:
-      - __USAGE__: '/autoresearch:harness-check'
-        __BODY__: '從六個類別為專案打分數，並排出改進順序。'
-      - __USAGE__: '/autoresearch:harness-improvement'
-        __BODY__: '對排名第一的問題執行循環，評測由探針自動產生。'
-      - __USAGE__: '/autoresearch:harness-build'
-        __BODY__: '加入一個 harness 部分：回饋循環、評測循環、感測器或脈絡建議。'
+      - __USAGE__: '/autoresearch:improve-agent <目標>'
+        __BODY__: '逐一走過評測的決定，用已知答案測試評測，再執行改進循環。'
 
 __NEEDS_TITLE__: '需要的東西'
 __NEEDS__:

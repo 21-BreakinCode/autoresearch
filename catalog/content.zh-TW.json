@@ -1,10 +1,10 @@
 {
   "tagline": {
-    "text": "以評測驅動改進，並提供驅動它的 harness",
-    "translatedFrom": "Eval-driven improvement, plus the harness to drive it"
+    "text": "以評測驅動改進，並先測試評測本身",
+    "translatedFrom": "Eval-driven improvement, with an eval you test first"
   },
   "summary": {
-    "text": "外掛由兩個部分組成一個循環。核心是「編輯 → 評測 → 保留或捨棄」引擎。引擎可以改進程式碼、提示詞或文件。引擎用 shell 指令、LLM 評審或兩者，為每次修改評分。進度顯示在本機 HTML 儀表板上，會在瀏覽器中開啟。Harness 建構器從六個類別衡量專案健康度。建構器會建立回饋循環、評測、感測器，以及管理脈絡的建議。然後，建構器用同一個循環修正排名最高的問題。",
-    "translatedFrom": "Two parts form one loop. An edit → eval → keep/discard engine improves code, prompts, or docs. It scores each change with a shell command, an LLM judge, or both. It shows progress in a local HTML dashboard that opens in the browser. A harness builder measures project health in six categories. It creates feedback loops, evals, sensors, and context management advisories. It then fixes the top-ranked issue through the same loop."
+    "text": "兩個指令共用一個循環。/autoresearch:improve 一次對程式碼、提示詞或文件做一個修改。它用 shell 指令、盲 LLM 評審或兩者，為每次修改評分。只有讓分數變高的修改會留下。進度顯示在本機 HTML 儀表板上。如果評測在執行中被改動，循環會停止。/autoresearch:improve-agent 先為 agent 或 skill 設計評測。它逐一走過評測的決定並寫下來，再用已知的壞版本測試評測。之後，它執行同一個循環。",
+    "translatedFrom": "Two commands share one loop. /autoresearch:improve makes one change at a time to code, prompts, or docs. It scores each change with a shell command, blind LLM judges, or both. Only a change that raises the score stays. A local HTML dashboard shows the run. If the eval changes during the run, the loop stops. /autoresearch:improve-agent first designs the eval of an agent or skill. It walks the eval decisions, writes them down, and tests the eval with known-bad versions. Then it runs the same loop."
   }
 }

@@ -1,6 +1,6 @@
 # autoresearch
 
-Claude Code plugin with two halves of one improvement loop: an edit-eval-keep/discard iteration engine for any artifact, and a dev-lifecycle harness builder that scans project health and scaffolds the feedback machinery to improve it. Inspired by karpathy/autoresearch.
+Claude Code plugin for an edit-eval-keep/discard loop on any artifact. For an agent or skill, it designs and tests the eval before the loop trusts it. Inspired by karpathy/autoresearch.
 
 ## Standards
 
@@ -13,16 +13,14 @@ Claude Code plugin with two halves of one improvement loop: an edit-eval-keep/di
 
 - `commands/`
   - `/autoresearch:improve`: run the iteration loop on a user-supplied goal
-  - `/autoresearch:harness-check`: scan project health, produce a scored scorecard
-  - `/autoresearch:harness-build`: scaffold one Tier-1 harness component
-  - `/autoresearch:harness-improvement`: auto-target the top-ranked issue and hand off to the experimenter
+  - `/autoresearch:improve-agent`: design and test the eval of an agent or skill with the `eval-design` skill, then run the improve loop
 - `agents/`: `experimenter` subagent (runs the iteration loop), `judge` subagent (blind paired verdicts for LLM-judge evals, spawned by the experimenter)
 - `skills/`
   - `experiment-loop`: core iteration logic
-  - `harness-probes`: guide for adding new probes
-- `lib/`: shared shell libraries: `common`, `experiment-log`, `eval`, `judge`, `dashboard` (loop) plus `probes`, `harness`, `build` (harness)
-- `templates/`: HTML dashboard template, program.md template, `harness-components/` Tier-1 templates
-- `tests/`: smoke tests for the harness probe + build helpers
+  - `eval-design`: the eval decisions T0 to T9, `EVAL.md`, noise runs, and known answers
+- `lib/`: shared shell libraries: `common`, `experiment-log`, `eval`, `judge`, `dashboard`, `snapshot`, `eval-check` (known answers, noise, eval guard)
+- `templates/`: HTML dashboard template, program.md template, EVAL.md template
+- `tests/`: `run-tests.sh` (runs in CI) with fixtures under `tests/fixtures/`, plus `test_judge.sh` and `test_snapshot.sh`
 
 Commands source libs via `${CLAUDE_PLUGIN_ROOT}/lib/…`. Libs source siblings via `$(dirname "${BASH_SOURCE[0]:-$0}")/…` so they also load from zsh. Functions use `AR_PLUGIN_DIR` / `AR_TEMPLATES_DIR`, because zsh sets `$0` to the function name inside a function.
 
@@ -32,11 +30,8 @@ Created in the user's project directory under `.autoresearch/`:
 - `program.md`: generated experiment spec
 - `experiments.json`: structured iteration log
 - `dashboard.html`: local run dashboard. It opens in the browser and reloads every 10 s while the loop runs
-- `harness.html`: local health page that `/autoresearch:harness-check` writes and opens
-- `harness.json`: health scorecard with impact-ranked improvements
+- `eval-fingerprint.txt`: SHA-256 sums of the eval files and `program.md`, which the loop compares after each eval
 
-The harness build command also writes into the user's project:
-- `.claude/hooks/<name>.json`: generated feedback loops
-- `eval/<name>.sh`: generated eval scripts
-- `.claude/sensors/<name>.sh` + `<name>.SENSOR.md`: generated sensors
-- `.claude/harness-report-<date>.md`: context-mgmt advisory reports
+The `eval-design` skill also writes into the user's project, so the files stay in git:
+- `eval/<name>/EVAL.md`: eval settings, the T0 to T9 decisions, the known-answer result, and the limits
+- `eval/<name>/answers/<kind>-<label>/`: known answers, each with an `expect` file
