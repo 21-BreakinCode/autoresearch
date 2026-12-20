@@ -169,6 +169,23 @@ assert "a target outside the project exits 2" assert_exit_code 2 \
 assert "nothing is written outside the project" test ! -e "${TEMPORARY_DIRECTORY}/outside/written.md"
 assert "a missing metric for better or worse exits 2" assert_exit_code 2 \
   ar_eval_answers "${SIZE_ANSWERS}" 'bash eval/size-checked.sh'
+mkdir -p "${TEMPORARY_DIRECTORY}/answers-new-folder/null-new/added"
+printf 'worse\n' > "${TEMPORARY_DIRECTORY}/answers-new-folder/null-new/expect"
+: > "${TEMPORARY_DIRECTORY}/answers-new-folder/null-new/notes.md"
+printf 'extra\n' > "${TEMPORARY_DIRECTORY}/answers-new-folder/null-new/added/extra.md"
+ar_eval_answers "${TEMPORARY_DIRECTORY}/answers-new-folder" 'bash eval/size-checked.sh' size lower_is_better >/dev/null 2>&1 || true
+assert "a folder made for a new answer file is removed after the run" test ! -e added
+SLOW_ANSWERS="${TEMPORARY_DIRECTORY}/answers-slow"
+mkdir -p "${SLOW_ANSWERS}/null-empty"
+printf 'worse\n' > "${SLOW_ANSWERS}/null-empty/expect"
+: > "${SLOW_ANSWERS}/null-empty/notes.md"
+ar_eval_answers "${SLOW_ANSWERS}" 'if [ ! -s notes.md ]; then sleep 10; fi; bash eval/size-checked.sh' size lower_is_better >/dev/null 2>&1 &
+SLOW_RUN_PID=$!
+for _ in $(seq 100); do [ -s notes.md ] || break; sleep 0.1; done
+pkill -TERM -f "answers ${SLOW_ANSWERS}" || true
+wait "${SLOW_RUN_PID}" 2>/dev/null || true
+assert "the target is byte-identical after SIGTERM during a run" \
+  cmp -s notes.md "${EVAL_CHECK_FIXTURES}/project/notes.md"
 cd "${ORIGINAL_DIRECTORY}"
 
 printf 'Test: eval noise\n'

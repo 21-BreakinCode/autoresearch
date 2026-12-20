@@ -51,7 +51,7 @@ ar_eval_guard() {
 
 _ar_eval_check_py() {
   python3 - "$@" <<'PYEOF'
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile
 
 
 def fail_with(name, message):
@@ -146,9 +146,20 @@ def read_answers(answers_dir, project_root):
     return answers
 
 
+def make_missing_folders(folder, project_root):
+    missing = []
+    while folder != project_root and not os.path.isdir(folder):
+        missing.append(folder)
+        folder = os.path.dirname(folder)
+    for path in reversed(missing):
+        os.mkdir(path)
+    return missing
+
+
 def run_with_answer(answer, command, project_root):
     backup_dir = tempfile.mkdtemp(prefix="ar-answer-")
     replaced = []
+    created_folders = []
     try:
         for relative in answer["files"]:
             target = os.path.join(project_root, relative)
@@ -157,7 +168,7 @@ def run_with_answer(answer, command, project_root):
                 os.makedirs(os.path.dirname(os.path.join(backup_dir, relative)), exist_ok=True)
                 shutil.copy2(target, os.path.join(backup_dir, relative))
             replaced.append((relative, existed))
-            os.makedirs(os.path.dirname(target), exist_ok=True)
+            created_folders.extend(make_missing_folders(os.path.dirname(target), project_root))
             shutil.copyfile(os.path.join(answer["dir"], relative), target)
         return run_eval(command)
     finally:
@@ -167,7 +178,14 @@ def run_with_answer(answer, command, project_root):
                 shutil.copy2(os.path.join(backup_dir, relative), target)
             elif os.path.exists(target):
                 os.remove(target)
+        for folder in sorted(set(created_folders), key=len, reverse=True):
+            if os.path.isdir(folder) and not os.listdir(folder):
+                os.rmdir(folder)
         shutil.rmtree(backup_dir, ignore_errors=True)
+
+
+def stop_on_signal(signal_number, frame):
+    raise KeyboardInterrupt(f"signal {signal_number}")
 
 
 def grade(output, expect, metric, baseline, direction):
@@ -209,12 +227,20 @@ def answers_command(args):
     if needs_baseline and baseline is None:
         fail_with(name, f"the eval printed no {metric} for the current files")
 
+    # A stop by SIGTERM or SIGHUP takes the same path as Ctrl-C, so the
+    # finally block of run_with_answer restores the replaced files.
+    signal.signal(signal.SIGTERM, stop_on_signal)
+    signal.signal(signal.SIGHUP, stop_on_signal)
     results = []
-    for answer in answers:
-        output = run_with_answer(answer, command, project_root)
-        actual, score = grade(output, answer["expect"], metric, baseline, direction)
-        results.append({"name": answer["name"], "expect": answer["expect"], "actual": actual,
-                        "score": plain_number(score), "right": actual in RIGHT_WHEN[answer["expect"]]})
+    try:
+        for answer in answers:
+            output = run_with_answer(answer, command, project_root)
+            actual, score = grade(output, answer["expect"], metric, baseline, direction)
+            results.append({"name": answer["name"], "expect": answer["expect"], "actual": actual,
+                            "score": plain_number(score), "right": actual in RIGHT_WHEN[answer["expect"]]})
+    except KeyboardInterrupt as interruption:
+        print(f"{name}: stopped ({interruption or 'interrupt'}). Every replaced file is restored.", file=sys.stderr)
+        sys.exit(130)
 
     right_count = sum(1 for result in results if result["right"])
     print(json.dumps({"baseline": plain_number(baseline), "right": right_count,
