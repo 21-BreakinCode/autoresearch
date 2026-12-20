@@ -50,6 +50,7 @@ These rules apply to every text you write: `reasoning`, `diff_summary`, research
 - Never skip eval or dashboard update
 - Dashboard generation is BLOCKING. If it fails, stop and report.
 - Always revert completely on discard
+- Never edit an eval file or `program.md`. The eval files are listed under Eval Files in `program.md`. If one of them changes, the eval guard stops the loop.
 - Log your reasoning for every iteration
 - If you hit 2 consecutive eval errors, STOP and report to the user
 - When you need external knowledge, use `npx defuddle parse <url> --md` (not WebFetch) for web research

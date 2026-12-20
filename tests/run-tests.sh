@@ -229,6 +229,19 @@ assert "improve-agent hands off to improve" \
 assert "improve-agent does not start the loop on a wrong known answer" \
   assert_contains "${IMPROVE_AGENT_COMMAND}" 'do not start the loop'
 
+printf 'Test: improve text\n'
+PROGRAM_TEMPLATE="${PLUGIN_DIR}/templates/program.template.md"
+assert "improve asks for the eval files" assert_contains "${IMPROVE_COMMAND}" '**Eval files:**'
+assert "improve refuses a target that is an eval file" assert_contains "${IMPROVE_COMMAND}" 'A target cannot be an eval file'
+assert "improve records the eval fingerprint" assert_contains "${IMPROVE_COMMAND}" 'ar_eval_fingerprint'
+assert "improve hints at improve-agent for a skill, agent, or plugin target" \
+  assert_contains "${IMPROVE_COMMAND}" '`/autoresearch:improve-agent` designs and tests the eval first'
+assert "the loop runs the eval guard" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar_eval_guard'
+assert "the experimenter never edits an eval file" assert_contains "${EXPERIMENTER_AGENT}" 'Never edit an eval file'
+assert "program.md lists the eval files" assert_contains "${PROGRAM_TEMPLATE}" '## Eval Files'
+assert "program.md says to stop the loop before an edit" \
+  assert_contains "${PROGRAM_TEMPLATE}" 'To change the experiment, stop the loop, edit this file, and run improve again.'
+
 # Claude Code's Bash tool runs the user's login shell, often zsh, which has no
 # BASH_SOURCE. Each lib must still find its siblings from outside the plugin.
 printf 'Test: libs load from zsh outside the plugin\n'
