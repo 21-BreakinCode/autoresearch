@@ -128,11 +128,92 @@ assert "page open succeeds with no opener" test "${OPEN_STATUS}" -eq 0
 assert "page open prints an absolute file URL" bash -c '[[ "$1" == "Page: file:///"*"/.autoresearch/dashboard.html" ]]' _ "${OPEN_OUTPUT}"
 cd "${ORIGINAL_DIRECTORY}"
 
+EVAL_CHECK_LIB="${PLUGIN_DIR}/lib/eval-check.sh"
+EVAL_CHECK_FIXTURES="${PLUGIN_DIR}/tests/fixtures/eval-check"
+
+assert_exit_code() {
+  local expected_code="$1"
+  shift
+  local actual_code=0
+  "$@" >/dev/null 2>&1 || actual_code=$?
+  [ "${actual_code}" -eq "${expected_code}" ]
+}
+
+new_eval_project() {
+  local project_dir="${TEMPORARY_DIRECTORY}/$1"
+  mkdir -p "${project_dir}"
+  cp -R "${EVAL_CHECK_FIXTURES}/project/." "${project_dir}/"
+  printf '%s' "${project_dir}"
+}
+
+printf 'Test: known answers\n'
+# shellcheck disable=SC1090
+source "${EVAL_CHECK_LIB}"
+cd "$(new_eval_project answers-project)"
+SIZE_ANSWERS="${EVAL_CHECK_FIXTURES}/answers-size"
+assert "a right answer exits 0" assert_exit_code 0 \
+  ar_eval_answers "${SIZE_ANSWERS}" 'bash eval/size-checked.sh' size lower_is_better
+assert "a wrong answer exits 1" assert_exit_code 1 \
+  ar_eval_answers "${SIZE_ANSWERS}" 'bash eval/size.sh' size lower_is_better
+assert "the wrong answer is marked wrong in the JSON" bash -c \
+  'source "$1" && answers_json="$(ar_eval_answers "$2" "bash eval/size.sh" size lower_is_better 2>/dev/null)" || true; printf "%s" "${answers_json}" | python3 -c "import json,sys; d=json.load(sys.stdin); a=d[\"answers\"][0]; sys.exit(0 if (a[\"name\"], a[\"actual\"], a[\"right\"], d[\"right\"], d[\"total\"]) == (\"null-empty\", \"better\", False, 0, 1) else 1)"' \
+  _ "${EVAL_CHECK_LIB}" "${SIZE_ANSWERS}"
+assert "no-score counts as right for worse" assert_exit_code 0 \
+  ar_eval_answers "${SIZE_ANSWERS}" 'bash eval/crash-on-empty.sh' size lower_is_better
+assert "the target is byte-identical after an eval that exits non-zero" \
+  cmp -s notes.md "${EVAL_CHECK_FIXTURES}/project/notes.md"
+assert "a pass eval grades a fail answer right" assert_exit_code 0 \
+  ar_eval_answers "${EVAL_CHECK_FIXTURES}/answers-pass" 'bash eval/heading.sh'
+assert "an eval that cannot tell the answer from the target is wrong" assert_exit_code 1 \
+  ar_eval_answers "${SIZE_ANSWERS}" 'echo "size: 5"' size lower_is_better
+mkdir -p "${TEMPORARY_DIRECTORY}/answers-dotdot/null-link"
+printf 'worse\n' > "${TEMPORARY_DIRECTORY}/answers-dotdot/null-link/expect"
+ln -s ../../outside.md "${TEMPORARY_DIRECTORY}/answers-dotdot/null-link/notes.md"
+assert "a .. path exits 2" assert_exit_code 2 \
+  ar_eval_answers "${TEMPORARY_DIRECTORY}/answers-dotdot" 'bash eval/size-checked.sh' size lower_is_better
+mkdir -p "${TEMPORARY_DIRECTORY}/answers-absolute/null-link"
+printf 'worse\n' > "${TEMPORARY_DIRECTORY}/answers-absolute/null-link/expect"
+ln -s /etc/hosts "${TEMPORARY_DIRECTORY}/answers-absolute/null-link/notes.md"
+assert "an absolute path exits 2" assert_exit_code 2 \
+  ar_eval_answers "${TEMPORARY_DIRECTORY}/answers-absolute" 'bash eval/size-checked.sh' size lower_is_better
+mkdir -p "${TEMPORARY_DIRECTORY}/outside" "${TEMPORARY_DIRECTORY}/answers-escape/null-out/out"
+ln -s "${TEMPORARY_DIRECTORY}/outside" out
+printf 'worse\n' > "${TEMPORARY_DIRECTORY}/answers-escape/null-out/expect"
+: > "${TEMPORARY_DIRECTORY}/answers-escape/null-out/out/written.md"
+assert "a target outside the project exits 2" assert_exit_code 2 \
+  ar_eval_answers "${TEMPORARY_DIRECTORY}/answers-escape" 'bash eval/size-checked.sh' size lower_is_better
+assert "nothing is written outside the project" test ! -e "${TEMPORARY_DIRECTORY}/outside/written.md"
+assert "a missing metric for better or worse exits 2" assert_exit_code 2 \
+  ar_eval_answers "${SIZE_ANSWERS}" 'bash eval/size-checked.sh'
+cd "${ORIGINAL_DIRECTORY}"
+
+printf 'Test: eval noise\n'
+mkdir -p "${TEMPORARY_DIRECTORY}/noise-state"
+assert "three runs of 10, 12, and 11 give the spread 2" bash -c \
+  'source "$1" && ar_eval_noise "bash \"$2\" \"$3\"" score 3 | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d[\"values\"] == [10, 12, 11] and d[\"spread\"] == 2 else 1)"' \
+  _ "${EVAL_CHECK_LIB}" "${EVAL_CHECK_FIXTURES}/noise.sh" "${TEMPORARY_DIRECTORY}/noise-state"
+
+printf 'Test: eval guard\n'
+cd "$(new_eval_project guard-project)"
+mkdir -p .autoresearch
+printf '# Experiment Program\n' > .autoresearch/program.md
+ar_eval_fingerprint eval/size.sh .autoresearch/program.md
+assert "unchanged eval files exit 0" assert_exit_code 0 ar_eval_guard
+printf '# changed\n' >> eval/size.sh
+GUARD_OUTPUT="$(ar_eval_guard 2>&1)" && GUARD_STATUS=0 || GUARD_STATUS=$?
+assert "a changed eval file exits 1" test "${GUARD_STATUS}" -eq 1
+assert "the guard names the changed file" bash -c '[[ "$1" == *"eval/size.sh"* ]]' _ "${GUARD_OUTPUT}"
+assert "the guard does not name an unchanged file" bash -c '[[ "$1" != *"program.md"* ]]' _ "${GUARD_OUTPUT}"
+assert "a missing fingerprint exits 2" bash -c \
+  'cd "$1" && rm -f .autoresearch/eval-fingerprint.txt && source "$2" && { ar_eval_guard >/dev/null 2>&1 && guard_status=0 || guard_status=$?; [ "${guard_status}" -eq 2 ]; }' \
+  _ "$(pwd)" "${EVAL_CHECK_LIB}"
+cd "${ORIGINAL_DIRECTORY}"
+
 # Claude Code's Bash tool runs the user's login shell, often zsh, which has no
 # BASH_SOURCE. Each lib must still find its siblings from outside the plugin.
 printf 'Test: libs load from zsh outside the plugin\n'
 if command -v zsh >/dev/null 2>&1; then
-  for lib_name in common eval experiment-log dashboard judge probes harness build; do
+  for lib_name in common eval experiment-log dashboard judge eval-check probes harness build; do
     assert "${lib_name}.sh resolves the plugin dir under zsh" bash -c \
       'cd "$1" && zsh -c "source \"\$1\" 2>/dev/null && [ \"\$AR_PLUGIN_DIR\" = \"\$2\" ]" _ "$2" "$3"' \
       _ "${TEMPORARY_DIRECTORY}" "${PLUGIN_DIR}/lib/${lib_name}.sh" "${PLUGIN_DIR}"
