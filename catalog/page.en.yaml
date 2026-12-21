@@ -22,6 +22,8 @@ __FAILURES__:
 __RESEARCH_LINKS__:
   - __NAME__: 'karpathy/autoresearch'
     __URL__: 'https://github.com/karpathy/autoresearch'
+  - __NAME__: 'My series on testing agents: How I Test My AI Agents Before Real Work'
+    __URL__: 'https://21-breakincode.com/en/writing/how-i-test-my-ai-agents-before-real-work-and-what-it-misses/'
 
 __BETS_TITLE__: 'What it bets on'
 __BETS_INTRO__: 'Each part exists because a model alone does not do this well. If models get better at it, the part can go.'

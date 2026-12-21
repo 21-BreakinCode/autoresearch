@@ -22,6 +22,8 @@ __FAILURES__:
 __RESEARCH_LINKS__:
   - __NAME__: 'karpathy/autoresearch'
     __URL__: 'https://github.com/karpathy/autoresearch'
+  - __NAME__: '我測 agent 的系列：我怎麼事前測 AI agent'
+    __URL__: 'https://21-breakincode.com/zh-TW/writing/how-i-test-my-ai-agents-before-real-work-and-what-it-misses/'
 
 __BETS_TITLE__: '它押注的事'
 __BETS_INTRO__: '每個部分存在，是因為模型自己做不好這件事。如果模型變強了，這個部分就可以拿掉。'
