@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.1 — 2026-12-21
+
+- **docs:** The `eval-design` skill says in T7 what a request to run the eval N times means: N consecutive runs on one frozen version of the target, and each run scores full marks. Any change to the target resets the count, a fresh subagent grades each run, and the report gives the score of each run.
+
 ## 3.0.0 — 2026-12-20
 
 - **feat:** `/autoresearch:improve-agent` improves an agent or skill in two phases. It designs the eval with the new `eval-design` skill, then runs the improve loop with that eval.
