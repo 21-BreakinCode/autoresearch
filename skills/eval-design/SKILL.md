@@ -104,6 +104,8 @@ Propose the spread (largest minus smallest) as the min delta, so the loop does n
 
 For an eval that runs an agent, use at least 3 runs for each case. Say what a pass can claim: n of n passing still allows a failure rate up to `1 - 0.05^(1/n)` at 95% confidence. 3 of 3 allows about 63%, and 12 of 12 about 22%.
 
+A request to run the eval N times means N consecutive runs on one frozen version of the target, and each run scores full marks. It does not mean N attempts or an average score, because the user wants proof that the target works every time, not one lucky run. Freeze the target before the first run. The bound above holds only for runs of one version, so any change to the target resets the count to 0. Start each run in a fresh subagent, and let another fresh subagent grade it. The agent that made the output scores it too high, so its own score never counts. Report the score of each run and each batch of N runs that failed.
+
 ### T8 Held-out cases
 
 Default: keep some cases out of the loop's eval, and check them by hand after the loop. A prompt fix that the loop tuned on one case must be judged on cases that it was not tuned on. Record which cases are held out. The loop does not run them.

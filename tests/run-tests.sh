@@ -219,6 +219,14 @@ for decision_id in T0 T1 T2 T3 T4 T5 T6 T7 T8 T9; do
 done
 assert "skill runs the known answers" assert_contains "${EVAL_DESIGN_SKILL}" 'ar_eval_answers'
 assert "skill measures the noise" assert_contains "${EVAL_DESIGN_SKILL}" 'ar_eval_noise'
+assert "skill counts N runs as consecutive full marks on one frozen version" \
+  assert_contains "${EVAL_DESIGN_SKILL}" 'N consecutive runs on one frozen version of the target, and each run scores full marks'
+assert "skill resets the run count on any change to the target" \
+  assert_contains "${EVAL_DESIGN_SKILL}" 'any change to the target resets the count to 0'
+assert "skill has a fresh subagent grade each run" \
+  assert_contains "${EVAL_DESIGN_SKILL}" 'let another fresh subagent grade it'
+assert "skill reports the score of each run" \
+  assert_contains "${EVAL_DESIGN_SKILL}" 'Report the score of each run'
 
 printf 'Test: improve-agent text\n'
 IMPROVE_AGENT_COMMAND="${PLUGIN_DIR}/commands/improve-agent.md"
