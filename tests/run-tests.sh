@@ -78,8 +78,9 @@ assert "loop reports the local dashboard" assert_contains "${EXPERIMENT_LOOP_SKI
 assert "experimenter has writing rules" assert_contains "${EXPERIMENTER_AGENT}" '## Writing rules'
 assert "experimenter tags facts" assert_contains "${EXPERIMENTER_AGENT}" 'FACT:'
 assert "experimenter tags guesses" assert_contains "${EXPERIMENTER_AGENT}" 'ASSUME:'
-assert "loop marks an error stop" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar_log_set_status "error"'
-assert "loop marks a stop that waits for the user" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar_log_set_status "paused"'
+assert "loop marks a stop when judges cannot spawn" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar_loop stop error'
+assert "loop marks a stop that waits for the user" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar_loop stop paused'
+assert "shows a dash for a candidate with no score" assert_contains "${TEMPLATE}" "\${score ?? '—'}"
 assert "needs-you text points to the chat" assert_contains "${TEMPLATE}" 'The chat has the reason.'
 assert "expanded rows survive the reload" assert_contains "${TEMPLATE}" "sessionStorage.setItem('openRows'"
 for summary_label in 'Done:' 'Broken:' 'Needs you:' 'Next:'; do
@@ -242,11 +243,15 @@ printf 'Test: improve text\n'
 PROGRAM_TEMPLATE="${PLUGIN_DIR}/templates/program.template.md"
 assert "improve asks for the eval files" assert_contains "${IMPROVE_COMMAND}" '**Eval files:**'
 assert "improve refuses a target that is an eval file" assert_contains "${IMPROVE_COMMAND}" 'A target cannot be an eval file'
-assert "improve records the eval fingerprint" assert_contains "${IMPROVE_COMMAND}" 'ar_eval_fingerprint'
+assert "improve starts the loop with ar_loop init" assert_contains "${IMPROVE_COMMAND}" 'ar_loop init'
+assert "improve asks for the best possible score" assert_contains "${IMPROVE_COMMAND}" '**Best possible score'
+assert "improve does not start without headroom" assert_contains "${IMPROVE_COMMAND}" 'No headroom'
+for removed_lib in eval.sh judge.sh snapshot.sh experiment-log.sh; do
+  assert "no prompt names the removed ${removed_lib}" bash -c '! grep -Rqw -- "lib/$1" "$2/commands" "$2/agents" "$2/skills"' _ "${removed_lib}" "${PLUGIN_DIR}"
+done
 assert "improve hints at improve-agent for a skill, agent, or plugin target" \
   assert_contains "${IMPROVE_COMMAND}" '`/autoresearch:improve-agent` designs and tests the eval first'
-assert "the loop runs the eval guard" assert_contains "${EXPERIMENT_LOOP_SKILL}" 'ar_eval_guard'
-assert "the experimenter never edits an eval file" assert_contains "${EXPERIMENTER_AGENT}" 'Never edit an eval file'
+assert "the experimenter never edits a target or an eval file" assert_contains "${EXPERIMENTER_AGENT}" 'Never edit a target file, an eval file'
 assert "program.md lists the eval files" assert_contains "${PROGRAM_TEMPLATE}" '## Eval Files'
 assert "program.md says to stop the loop before an edit" \
   assert_contains "${PROGRAM_TEMPLATE}" 'To change the experiment, stop the loop, edit this file, and run improve again.'
@@ -255,14 +260,14 @@ assert "program.md says to stop the loop before an edit" \
 # BASH_SOURCE. Each lib must still find its siblings from outside the plugin.
 printf 'Test: libs load from zsh outside the plugin\n'
 if command -v zsh >/dev/null 2>&1; then
-  for lib_name in common eval experiment-log dashboard judge eval-check; do
+  for lib_name in common dashboard loop eval-check; do
     assert "${lib_name}.sh resolves the plugin dir under zsh" bash -c \
       'cd "$1" && zsh -c "source \"\$1\" 2>/dev/null && [ \"\$AR_PLUGIN_DIR\" = \"\$2\" ]" _ "$2" "$3"' \
       _ "${TEMPORARY_DIRECTORY}" "${PLUGIN_DIR}/lib/${lib_name}.sh" "${PLUGIN_DIR}"
   done
-  assert "judge.sh loads snapshot.sh under zsh" bash -c \
-    'cd "$1" && zsh -c "source \"\$1\" 2>/dev/null && whence ar_snapshot_save >/dev/null" _ "$2"' \
-    _ "${TEMPORARY_DIRECTORY}" "${PLUGIN_DIR}/lib/judge.sh"
+  assert "ar_loop runs under zsh" bash -c \
+    'cd "$1" && zsh -c "source \"\$1\" 2>/dev/null && { ar_loop status 2>&1 || true; } | grep -q \"Run ar_loop init first\"" _ "$2"' \
+    _ "${TEMPORARY_DIRECTORY}/empty-bin" "${PLUGIN_DIR}/lib/loop.sh"
 else
   printf '  SKIP  zsh not installed\n'
 fi

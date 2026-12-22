@@ -12,3 +12,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/run-tests.sh
+      - run: bash tests/test_loop.sh

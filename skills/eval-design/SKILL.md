@@ -44,7 +44,7 @@ Default: the changed state first, then the trace. The final message is the least
 
 Options: a shell command, blind LLM judges, or a person.
 
-Default: a shell command for each check that a rule can decide, and judges only for meaning. A judge has no fixed standard and prefers answers in its own style, so improve runs three blind judges and swaps the order. In a script, assert on the field that carries the meaning, not on the whole text. A spec that cites the right document and writes `Conflicts: None` passes a search of the whole text.
+Default: a shell command for each check that a rule can decide, and judges only for meaning. A judge has no fixed standard and prefers answers in its own style, so improve runs two blind judges with swapped order, and both must prefer the edit. In a script, assert on the field that carries the meaning, not on the whole text. A spec that cites the right document and writes `Conflicts: None` passes a search of the whole text.
 
 This pick sets the eval method of improve: shell, judge, or both.
 
@@ -75,7 +75,7 @@ ar_eval_answers "eval/<name>/answers" "<eval command>" "<metric>" "<higher_is_be
 
 Leave out the metric and the direction for a pass/fail eval. The run restores every replaced file, also after an error or a stop by a signal. Exit 0 means every answer is right, 1 means a wrong answer, 2 means bad input, and 130 means a signal stopped the run. An eval that prints no score counts as right for `worse` and `fail`, because it did not reward the answer.
 
-For a judge eval, record "N/A": each answer costs three judge calls.
+For a judge eval, record "N/A": each answer costs two judge calls.
 
 ### T5 Fair arms
 
@@ -100,7 +100,7 @@ source "${CLAUDE_PLUGIN_ROOT}/lib/eval-check.sh"
 ar_eval_noise "<eval command>" "<metric>" 3
 ```
 
-Propose the spread (largest minus smallest) as the min delta, so the loop does not keep noise. Ask before you run an eval that calls a model, because each run costs money.
+Propose the spread (largest minus smallest) as the min delta, so the loop does not keep noise. Then compare it with the headroom: the best possible score minus the baseline. If the headroom is not larger than the min delta, no edit can ever be kept, and improve refuses to start. Make the eval harder first: add cases that the current target fails. Ask before you run an eval that calls a model, because each run costs money.
 
 For an eval that runs an agent, use at least 3 runs for each case. Say what a pass can claim: n of n passing still allows a failure rate up to `1 - 0.05^(1/n)` at 95% confidence. 3 of 3 allows about 63%, and 12 of 12 about 22%.
 

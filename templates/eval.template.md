@@ -7,7 +7,7 @@ Goal: {{GOAL}}
 
 - Method: {{METHOD}}
 - Command: `{{COMMAND}}`
-- Metric: {{METRIC}}, {{DIRECTION}}
+- Metric: {{METRIC}}, {{DIRECTION}}, best possible: {{LIMIT}}, target: {{TARGET_SCORE}}
 - Min delta: {{MIN_DELTA}} (spread of 3 runs: {{SPREAD}})
 - Judge criteria: {{JUDGE_CRITERIA}}
 - Eval files: {{EVAL_FILES}}

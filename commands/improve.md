@@ -54,8 +54,13 @@ If a target is a skill, an agent, or a plugin, tell the user in one line: `/auto
 **Metric direction:**
 > For `<metric_name>`, is lower better or higher better?
 
+**Best possible score (shell metrics only):**
+> What is the best score that `<metric_name>` can reach? For example, 100 for a percentage, 0 for a time or an error count, or no limit.
+
+Propose it from the metric. The loop does not start when the baseline is so close to this limit that no gain can count.
+
 **Minimum gain (shell metrics only):**
-> What is the smallest gain in `<metric_name>` that counts? A gain at or below it is discarded. The default is 0: any gain counts. For a noisy metric such as a benchmark, use its run-to-run variation.
+> What is the smallest gain in `<metric_name>` that counts? A gain at or below it is discarded. The default is 0: any gain counts. For a noisy metric such as a benchmark, use its run-to-run variation. The loop also reruns each apparent winner next to the last kept version, and the gain must be above this number again.
 
 **Eval files:**
 > Which files make up the eval? If one of them changes during the loop, the loop stops.
@@ -65,8 +70,8 @@ Propose the files that the shell command names and the test files that it runs. 
 **Stopping condition:**
 > How does the loop stop?
 > 1. When all metrics pass a threshold (you specify the threshold)
-> 2. Smart defaults (max 10 iterations OR 3 consecutive non-improvements)
-> 3. Custom (you specify max iterations and non-improvement limit)
+> 2. Smart defaults (max 12 candidates OR 8 in a row without a keep. For an expensive eval, 10 OR 3)
+> 3. Custom (you specify both numbers)
 
 **Constraints (optional):**
 > Any constraints I must respect? (for example, "do not change the public API", "keep bundle under 50KB")
@@ -88,49 +93,54 @@ ar_ensure_gitignore
 
 2. Write `.autoresearch/program.md` with all the gathered information. Use the template at `templates/program.template.md` as a reference but fill in the actual values. Replace any `{{PLACEHOLDER}}` sections that do not apply with "N/A".
 
-3. Initialize the experiment log:
+## Step 5: Baseline and Headroom
+
+Set the batch size. A batch saves model turns, not eval runs:
+
+- 4 for judges, and for an eval that runs in 60 s or less and calls no model. This is the default.
+- 1 for an eval that calls a model or takes longer. If such an eval can run on one case, offer that as `screen_command` with a batch size of 4: every candidate runs the screen, and only the best one gets the full eval.
+
+Then start the loop state. One command takes the baseline, records the eval files and `program.md`, and checks that a gain is possible. Give the Bash call a `timeout` of 600000:
 
 ```bash
-source "${CLAUDE_PLUGIN_ROOT}/lib/experiment-log.sh"
-ar_log_init "<goal>" "<eval_method>" "<eval_command>" "<llm_criteria>" "<max_iterations>" "<consec_limit>" "<min_delta>"
+source "${CLAUDE_PLUGIN_ROOT}/lib/loop.sh"
+ar_loop init <<'JSON'
+{
+  "goal": "<goal>",
+  "method": "<shell|judge|composite>",
+  "command": "<eval command>",
+  "metrics": [{"name": "<metric>", "direction": "<higher_is_better|lower_is_better>", "target": 90, "limit": 100}],
+  "min_delta": 0,
+  "criteria": "<LLM judge criteria>",
+  "targets": ["<target file>"],
+  "eval_files": ["<eval file>"],
+  "size_caps": {"<target file>": 6000},
+  "batch_size": 4
+}
+JSON
 ```
 
-## Step 5: Run Baseline Eval
+- Paths are relative to the project root. Leave out each key that does not apply.
+- `target` is the threshold where the loop stops. `limit` is the best possible score. Leave out either one if the user gave none.
+- The first metric decides keep or discard. Every metric with a `target` must meet it before the loop stops.
+- For custom stop rules, add `max_iterations` and `consecutive_non_improvements_limit`. Both count candidates.
 
-Before starting the loop, run the eval on the current (unmodified) target to establish the baseline score.
+Act on the exit code:
 
-For shell evals:
-```bash
-source "${CLAUDE_PLUGIN_ROOT}/lib/eval.sh"
-ar_eval_run "<eval_command>"
-```
+| Exit | Meaning | Action |
+|---|---|---|
+| 0 | A gain is possible | Go to Step 6 |
+| 3 | No headroom: no candidate could be kept | Do not start the loop. Tell the user `stop_reason`. Offer a harder eval (new cases, or a stricter score), a smaller minimum gain, or to stop because the target is good enough |
+| 2 | Bad input, or the baseline printed no score | Fix the input, or report the error. Do not go on |
 
-Extract the metric from the output and set the baseline:
-```bash
-ar_log_set_baseline '{"<metric_name>": <score>}'
-```
-
-For LLM-as-judge evals: the judges compare versions, so there is no absolute baseline score. Record `ar_log_set_baseline '{"better_votes": null}'`. For composite evals, add `"better_votes": null` after the shell metric.
-
-Then record the eval files and `program.md`. The loop compares them after each eval:
-```bash
-source "${CLAUDE_PLUGIN_ROOT}/lib/eval-check.sh"
-ar_eval_fingerprint <eval_files> "${AR_PROGRAM_FILE}"
-```
-
-If `ar_eval_fingerprint` fails, stop and report the error. Do not proceed to the loop.
-
-## Step 6: Generate and Open the Dashboard
+## Step 6: Open the Dashboard
 
 ```bash
 source "${CLAUDE_PLUGIN_ROOT}/lib/dashboard.sh"
-ar_dashboard_generate
 ar_page_open "${AR_DASHBOARD_FILE}"
 ```
 
-If `ar_dashboard_generate` fails, stop and report the error. Do not proceed to the loop.
-
-`ar_page_open` opens the page in the browser and prints `Page: file://<path>`. Save that URL as `<dashboard_page>`. The page reloads itself every 10 s while the loop runs, so later updates need only a new `ar_dashboard_generate`.
+`ar_page_open` opens the page in the browser and prints `Page: file://<path>`. Save that URL as `<dashboard_page>`. The page reloads itself every 10 s while the loop runs.
 
 ## Step 7: Hand Off to Experimenter Agent
 
@@ -139,17 +149,14 @@ Tell the user:
 
 Then spawn the experimenter agent:
 
-Use the Agent tool to spawn the `experimenter` agent with type from `agents/experimenter.md`. Pass the full content of `.autoresearch/program.md`, the path to `.autoresearch/experiments.json`, and `<dashboard_page>` as context in the prompt.
-
-The prompt to the agent must include:
-1. The full program.md content
+Use the Agent tool to spawn the `autoresearch:experimenter` agent with `run_in_background: false`. The prompt must include:
+1. The full `program.md` content
 2. The path to the project root
-3. The paths to the lib scripts (for dashboard generation)
-4. The `<dashboard_page>` URL that `ar_page_open` printed
-5. Instruction to read the experiment-loop skill for the iteration protocol
+3. The absolute path of `${CLAUDE_PLUGIN_ROOT}/lib/loop.sh`
+4. The absolute path of `${CLAUDE_PLUGIN_ROOT}/skills/experiment-loop/SKILL.md`, with the instruction to read it first
+5. `<dashboard_page>`
 
 ## Important Notes
 
 - Ask questions ONE AT A TIME, not all at once.
 - If the user provides everything upfront, skip to Step 4.
-- The `.autoresearch/` directory must exist before generating the dashboard.
