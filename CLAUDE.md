@@ -4,8 +4,6 @@ Claude Code plugin for an edit-eval-keep/discard loop on any artifact. For an ag
 
 ## Standards
 
-- Coding: see `~/.claude/rules/coding-style.md`
-- Git: see `~/.claude/rules/git-workflow.md`
 - Shell scripts follow POSIX conventions with `set -euo pipefail`
 - All bash functions prefixed with `ar_`
 
