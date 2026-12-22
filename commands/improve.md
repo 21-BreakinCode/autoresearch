@@ -70,7 +70,7 @@ Propose the files that the shell command names and the test files that it runs. 
 **Stopping condition:**
 > How does the loop stop?
 > 1. When all metrics pass a threshold (you specify the threshold)
-> 2. Smart defaults (max 12 candidates OR 8 in a row without a keep. For an expensive eval, 10 OR 3)
+> 2. Smart defaults (max 10 candidates OR 5 in a row without a keep)
 > 3. Custom (you specify both numbers)
 
 **Constraints (optional):**
@@ -95,10 +95,10 @@ ar_ensure_gitignore
 
 ## Step 5: Baseline and Headroom
 
-Set the batch size. A batch saves model turns, not eval runs:
+The loop tries one candidate at a time, so each idea can use what the last result showed. Two settings change that. Leave both out unless they fit:
 
-- 4 for judges, and for an eval that runs in 60 s or less and calls no model. This is the default.
-- 1 for an eval that calls a model or takes longer. If such an eval can run on one case, offer that as `screen_command` with a batch size of 4: every candidate runs the screen, and only the best one gets the full eval.
+- An expensive eval that can also run on one cheap case: offer the cheap command as `screen_command` with `batch_size` 4. Every candidate runs the screen, and only the best one gets the full eval.
+- The user asks for several candidates in each round: set `batch_size` to 2, 3, or 4. The stop limits are then 12 and 8.
 
 Then start the loop state. One command takes the baseline, records the eval files and `program.md`, and checks that a gain is possible. Give the Bash call a `timeout` of 600000:
 
@@ -114,8 +114,7 @@ ar_loop init <<'JSON'
   "criteria": "<LLM judge criteria>",
   "targets": ["<target file>"],
   "eval_files": ["<eval file>"],
-  "size_caps": {"<target file>": 6000},
-  "batch_size": 4
+  "size_caps": {"<target file>": 6000}
 }
 JSON
 ```
@@ -131,7 +130,7 @@ Act on the exit code:
 |---|---|---|
 | 0 | A gain is possible | Go to Step 6 |
 | 3 | No headroom: no candidate could be kept | Do not start the loop. Tell the user `stop_reason`. Offer a harder eval (new cases, or a stricter score), a smaller minimum gain, or to stop because the target is good enough |
-| 2 | Bad input, or the baseline printed no score | Fix the input, or report the error. Do not go on |
+| 2 | Bad input, the baseline printed no score, or a killed run left a candidate in a target | Do what the message says, or report the error. Do not go on |
 
 ## Step 6: Open the Dashboard
 

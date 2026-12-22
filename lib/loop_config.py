@@ -5,9 +5,9 @@ from eval_check import fail_with, plain_number
 
 METHODS = ("shell", "judge", "composite")
 DIRECTIONS = ("higher_is_better", "lower_is_better")
-DEFAULT_BATCH_SIZE = 4
+DEFAULT_BATCH_SIZE = 1
 # Candidates in total, and candidates in a row without a keep.
-SINGLE_LIMITS = (10, 3)
+SINGLE_LIMITS = (10, 5)
 BATCH_LIMITS = (12, 8)
 
 

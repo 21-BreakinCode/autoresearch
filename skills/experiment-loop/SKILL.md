@@ -1,6 +1,6 @@
 ---
 name: experiment-loop
-description: "Core iteration logic for autoresearch: propose a batch of candidates, let ar_loop evaluate them, keep only a gain that repeats, repeat."
+description: "Core iteration logic for autoresearch: propose a candidate, let ar_loop evaluate them, keep only a gain that repeats, repeat."
 ---
 
 # Experiment Loop
@@ -32,7 +32,7 @@ Give each `run` and `continue` call a Bash `timeout` of 600000.
 
 ## Propose
 
-Fill the batch: send `max_candidates` candidates in one call when you have that many separate ideas. One call for four ideas costs about the same as one call for one.
+Send up to `max_candidates` candidates in one call. It is 1 by default, so each idea can use what the last result showed.
 
 ```bash
 source "<path of loop.sh>" && ar_loop run <<'JSON'
@@ -48,11 +48,11 @@ JSON
 - An edit is `old` and `new`, or `content` with the whole new file. `old` must occur exactly once.
 - Each candidate starts from the last kept version, not from the candidate before it.
 - One hypothesis for each candidate, and a small change. Then a gain has one clear cause.
-- Make the candidates of a batch different ideas that touch different text. Use `old` and `new`, with `old` as short as possible. When the minimum gain is 0, `ar_loop` merges all winners that still apply together, so one batch can keep several ideas.
+- Make the candidates of a batch different ideas, not four sizes of one idea. Only the best one is kept.
 
 Read `results` before the next batch:
 
-- "Try it again on top of candidate N": the idea also won, but was not merged. Propose it again, adapted to the new kept version.
+- "Try it again on top of candidate N": the idea also won. Propose it again, adapted to the new kept version.
 - "the gain did not repeat": it was noise. Do not propose it again.
 - After a batch with no keep, change the approach. Do not tweak the same idea.
 - After a keep, read the target again only if you need its new text.

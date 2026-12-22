@@ -40,6 +40,7 @@ STOP_STATUSES = ("paused", "error", "complete")
 VERDICTS = ("A", "B", "tie", "error")
 # A call of the Bash tool ends after 10 minutes, so a batch hands back before that.
 CALL_SECONDS = float(os.environ.get("AR_LOOP_CALL_SECONDS", "480"))
+CALL_STARTED = time.monotonic()
 NO_HEADROOM_EXIT = 3
 
 
@@ -143,6 +144,7 @@ def experiments_of(log):
 def init_command(_):
     raw = read_stdin("ar_loop init")
     config = checked_config(raw)
+    refuse_unfinished_batch()
     for leftover in (KEPT_DIR, CANDIDATES_DIR, JUDGE_DIR):
         shutil.rmtree(leftover, ignore_errors=True)
     if os.path.exists(BATCH_FILE):
@@ -185,8 +187,8 @@ def edited_text(kept_text, edit):
     return kept_text.replace(old, new), None
 
 
-def candidate_path(folder, path):
-    return os.path.join(CANDIDATES_DIR, folder, path)
+def candidate_path(number, path):
+    return os.path.join(CANDIDATES_DIR, str(number), path)
 
 
 def kept_texts(targets):
@@ -211,14 +213,14 @@ def apply_edits(texts, edits):
     return edited, None
 
 
-def write_candidate(folder, texts, config):
+def write_candidate(number, texts, config):
     """Writes the candidate files. Returns why they cannot be evaluated, or None."""
     for path, text in texts.items():
-        copy_into(os.path.join(KEPT_DIR, path), candidate_path(folder, path))
-        with open(candidate_path(folder, path), "w", newline="") as handle:
+        copy_into(os.path.join(KEPT_DIR, path), candidate_path(number, path))
+        with open(candidate_path(number, path), "w", newline="") as handle:
             handle.write(text)
     for path, cap in config["size_caps"].items():
-        size = os.path.getsize(candidate_path(folder, path))
+        size = os.path.getsize(candidate_path(number, path))
         if size > cap:
             return f"over size cap: {path} is {size} bytes, the cap is {plain_number(cap)}"
     return None
@@ -238,6 +240,12 @@ def refuse_changed_targets(config):
     if changed:
         fail_with("ar_loop", f"{', '.join(changed)} differs from the last kept version. Something edited the target "
                              "outside the loop, or a run was killed. To drop that edit, run ar_loop restore.")
+
+
+def refuse_unfinished_batch():
+    """A killed run can leave a candidate in the target. The kept version then exists only in KEPT_DIR."""
+    if os.path.exists(BATCH_FILE) and os.path.isfile(LOG_FILE):
+        refuse_changed_targets(read_json(LOG_FILE)["config"])
 
 
 def remaining_candidates(log):
@@ -265,19 +273,19 @@ def run_batch_command(_):
         number = first_id + offset
         candidate = {"id": number, "hypothesis": proposal["hypothesis"], "status": "open", "note": "",
                      "reasoning": proposal.get("reasoning", ""), "scores": None, "screen": None,
-                     "diff_summary": proposal.get("diff_summary", ""), "eval_error": False,
-                     "edits": proposal.get("edits") or [], "folder": str(number)}
-        texts, problem = apply_edits(kept, candidate["edits"])
+                     "diff_summary": proposal.get("diff_summary", ""),
+                     "eval_error": False}
+        texts, problem = apply_edits(kept, proposal.get("edits") or [])
         if texts == kept:
             problem = "it changes nothing"
-        problem = problem or write_candidate(candidate["folder"], texts, log["config"])
+        problem = problem or write_candidate(number, texts, log["config"])
         if problem:
             reject(candidate, f"not evaluated: {problem}")
         batch["candidates"].append(candidate)
     if log["config"]["eval_method"] == "judge":
         batch["phase"] = "judge"
     write_json(BATCH_FILE, batch)
-    advance(log, batch)
+    advance(log, batch, log["eval_runs"])
 
 
 def continue_command(_):
@@ -285,7 +293,7 @@ def continue_command(_):
     if not os.path.exists(BATCH_FILE):
         fail_with("ar_loop continue", "no batch is open. Propose candidates with ar_loop run.")
     refuse_changed_targets(log["config"])
-    advance(log, read_json(BATCH_FILE))
+    advance(log, read_json(BATCH_FILE), log["eval_runs"])
 
 
 # --- shell evals ------------------------------------------------------------
@@ -299,9 +307,6 @@ def next_eval(log, batch):
         if batch.get("kept_rerun") is None:
             return None, "kept_rerun", config["eval_command"]
         return (winner, "rerun", config["eval_command"]) if winner.get("rerun") is None else None
-    if batch["phase"] == "merge":
-        merged = batch["merged"]
-        return (merged, "scores", config["eval_command"]) if merged["scores"] is None else None
     if config["screen_command"] and len(candidates) > 1:
         unscreened = [candidate for candidate in candidates if candidate["screen"] is None]
         if unscreened:
@@ -330,31 +335,29 @@ def evaluate_version(log, candidate, command):
     try:
         if candidate is not None:
             for path in targets:
-                put_in_place(candidate_path(candidate["folder"], path), path)
+                put_in_place(candidate_path(candidate["id"], path), path)
         return evaluate(log, command)
     finally:
         restore_kept(targets)
 
 
-def run_evals(log, batch):
-    """Runs evals until the phase is done. False means the call time ran out."""
-    started = time.monotonic()
-    ran_one = False
+def run_evals(log, batch, runs_before_call):
+    """Runs evals until the phase is done. False means the call time ran out. Each call runs at least one."""
     while True:
         following = next_eval(log, batch)
         if following is None:
             return True
-        if ran_one and time.monotonic() - started + log.get("longest_eval_seconds", 0) > CALL_SECONDS:
+        used = time.monotonic() - CALL_STARTED
+        if log["eval_runs"] > runs_before_call and used + log["longest_eval_seconds"] > CALL_SECONDS:
             return False
         candidate, key, command = following
         scores, error = evaluate_version(log, candidate, command)
-        ran_one = True
         stop_if_eval_changed(log)
         if error and candidate is None:
             stop_loop(log, "paused", f"the kept version no longer evaluates: {error}")
         if error:
             reject(candidate, f"eval error: {error}", error=True)
-            if batch["phase"] in ("merge", "confirm"):
+            if batch["phase"] == "confirm":
                 return True
         elif candidate is None:
             batch[key] = scores
@@ -365,7 +368,7 @@ def run_evals(log, batch):
 
 
 def pick_shell_winner(log, batch):
-    """Leaves at most one open candidate, the best one that beats min_delta. The others that beat it become also_won."""
+    """Leaves at most one open candidate, the best one that beats min_delta."""
     config, primary = log["config"], log["config"]["metrics"][0]
     name = primary["name"]
     best_score = log["best"][name]
@@ -376,41 +379,9 @@ def pick_shell_winner(log, batch):
     for candidate in candidates:
         if candidate in winners and candidate is not winner:
             reject(candidate, f"it also beat the kept version. Try it again on top of candidate {winner['id']}")
-            candidate["also_won"] = True
         elif candidate is not winner:
             reject(candidate, f"no gain above {plain_number(config['min_delta'])}")
     return winner
-
-
-def merged_winners(log, batch, winner):
-    """One version with every winner whose edits still apply on top of the best one, or None.
-
-    Only for a repeatable eval, one with min_delta 0. On a noisy eval, a lucky candidate would ride along
-    with a real gain, and no rerun could tell the two apart.
-    """
-    config, primary = log["config"], log["config"]["metrics"][0]
-    others = [candidate for candidate in batch["candidates"] if candidate.get("also_won")]
-    if config["min_delta"] > 0 or not others:
-        return None
-    others.sort(key=lambda candidate: gain(primary, candidate["scores"][primary["name"]], 0), reverse=True)
-    texts, _ = apply_edits(kept_texts(config["targets"]), winner["edits"])
-    members = []
-    for candidate in others:
-        combined, problem = apply_edits(texts, candidate["edits"])
-        if not problem and combined != texts and not any("content" in edit for edit in candidate["edits"]):
-            texts = combined
-            members.append(candidate["id"])
-    folder = f"{winner['id']}-merged"
-    if not members or write_candidate(folder, texts, config):
-        return None
-    return {"id": winner["id"], "folder": folder, "members": members, "scores": None, "status": "open"}
-
-
-def use_merged_if_better(log, batch, winner):
-    merged, primary = batch["merged"], log["config"]["metrics"][0]
-    name = primary["name"]
-    if merged["scores"] and gain(primary, merged["scores"][name], winner["scores"][name]) > 0:
-        winner.update(folder=merged["folder"], scores=merged["scores"], merged_with=merged["members"])
 
 
 def shell_win_is_confirmed(log, batch, winner):
@@ -419,6 +390,9 @@ def shell_win_is_confirmed(log, batch, winner):
     second_gain = gain(primary, winner["rerun"][name], batch["kept_rerun"][name])
     if second_gain > log["config"]["min_delta"]:
         return True
+    seen = log.setdefault("kept_scores", [log["best"][name]])
+    seen.append(batch["kept_rerun"][name])
+    log["best"] = {**log["best"], name: plain_number(round(sum(seen) / len(seen), 6))}
     reject(winner, f"the gain did not repeat: {winner['scores'][name]} at first, then {winner['rerun'][name]} "
                    f"against {batch['kept_rerun'][name]} for the kept version")
     return False
@@ -434,7 +408,7 @@ def stage_judges(config, candidate, pair):
         kept_label = "B" if edited_label == "A" else "A"
         folder = os.path.join(JUDGE_DIR, judge_id)
         for path in config["targets"]:
-            copy_into(candidate_path(candidate["folder"], path), os.path.join(folder, edited_label, path))
+            copy_into(candidate_path(candidate["id"], path), os.path.join(folder, edited_label, path))
             copy_into(os.path.join(KEPT_DIR, path), os.path.join(folder, kept_label, path))
         judges.append({"judge": judge_id, "task": write_judge_task(folder, config)})
     return judges
@@ -485,6 +459,7 @@ def judged_command(arguments):
     if not os.path.exists(BATCH_FILE):
         fail_with("ar_loop judged", "no batch is open")
     batch = read_json(BATCH_FILE)
+    refuse_changed_targets(log["config"])
     votes = read_votes(batch, arguments)
     stop_if_eval_changed(log)
     for candidate in open_candidates(batch):
@@ -524,28 +499,22 @@ def judges_confirm(phase, votes):
 
 # --- the batch as a whole ---------------------------------------------------
 
-def advance(log, batch):
+def advance(log, batch, runs_before_call):
     if batch["phase"].startswith("judge"):
         waiting = open_candidates(batch)
         if not waiting:
             finish_batch(log, batch, None)
         ask_judges(log, batch, waiting, batch.get("pair", 1))
-    if not run_evals(log, batch):
+    if not run_evals(log, batch, runs_before_call):
         print_result(log, "continue", batch=batch)
         sys.exit(0)
     if batch["phase"] == "eval":
         winner = pick_shell_winner(log, batch)
         if winner is None:
             finish_batch(log, batch, None)
-        merged = merged_winners(log, batch, winner)
-        batch.update(phase="merge" if merged else "confirm", winner=winner["id"], merged=merged, kept_rerun=None)
+        batch.update(phase="confirm", winner=winner["id"], kept_rerun=None)
         write_json(BATCH_FILE, batch)
-        advance(log, batch)
-    if batch["phase"] == "merge":
-        use_merged_if_better(log, batch, open_candidates(batch)[0])
-        batch["phase"] = "confirm"
-        write_json(BATCH_FILE, batch)
-        advance(log, batch)
+        advance(log, batch, runs_before_call)
     winner = next(iter(open_candidates(batch)), None)
     if winner and not shell_win_is_confirmed(log, batch, winner):
         winner = None
@@ -567,17 +536,10 @@ def logged_scores(log, candidate):
 
 def finish_batch(log, batch, winner):
     log["batches"] = batch["number"]
-    merged_with = winner.get("merged_with", []) if winner else []
     for candidate in batch["candidates"]:
-        kept = candidate is winner or candidate["id"] in merged_with
+        kept = candidate is winner
         scores, delta = logged_scores(log, candidate)
-        note = candidate["note"]
-        if candidate is winner:
-            note = "kept: the gain repeated"
-            if merged_with:
-                note += f", merged with {', '.join(str(member) for member in merged_with)}"
-        elif kept:
-            note = f"kept: merged into candidate {winner['id']}"
+        note = "kept: the gain repeated" if kept else candidate["note"]
         log["iterations"].append({
             "id": candidate["id"], "type": "experiment", "batch": batch["number"], "timestamp": now(),
             "hypothesis": candidate["hypothesis"], "reasoning": f"{note}. {candidate['reasoning']}".strip(),
@@ -587,9 +549,10 @@ def finish_batch(log, batch, winner):
         candidate["note"] = note
     if winner:
         for path in log["config"]["targets"]:
-            put_in_place(candidate_path(winner["folder"], path), path)
+            put_in_place(candidate_path(winner["id"], path), path)
         save_kept(log["config"]["targets"])
         log["best"] = logged_scores(log, winner)[0]
+        log.pop("kept_scores", None)
     write_json(LOG_FILE, log)
     os.remove(BATCH_FILE)
     status, reason = stop_decision(log, batch)

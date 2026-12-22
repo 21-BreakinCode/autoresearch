@@ -15,7 +15,7 @@ __FAILURES__:
     __FIX__: 'A shell command scores the change, or blind judges compare it with the last kept version and do not know which one is new.'
   - __NAME__: 'It keeps a change that made things worse'
     __SEE__: 'A regression hides inside a run of good edits.'
-    __FIX__: 'The best change runs a second time next to the last kept version. If the gain does not repeat, the change is discarded.'
+    __FIX__: 'A winning change runs a second time next to the last kept version. If the gain does not repeat, the change is discarded.'
   - __NAME__: 'It trusts a broken eval'
     __SEE__: 'The eval scores an empty file as better, and every kept edit moves toward it.'
     __FIX__: '/autoresearch:improve-agent tests the eval with known-bad versions before the loop starts. If the eval changes during the run, the loop stops.'
@@ -41,7 +41,7 @@ __MODEL__:
     __BODY__: 'You name the files, the score, and when to stop. The loop does not start without a way to measure.'
     __FOCAL__: true
   - __TITLE__: 'The experimenter edits'
-    __BODY__: 'An agent proposes up to four changes at a time. A script evaluates them, and keeps or discards them.'
+    __BODY__: 'An agent proposes one change. A script evaluates it, and keeps or discards it.'
   - __TITLE__: 'The judges compare'
     __BODY__: 'For a criteria score, judge agents compare the new version with the last kept one. They do not know which version is new.'
   - __TITLE__: 'The dashboard shows the run'
@@ -50,11 +50,11 @@ __MODEL__:
 __PIPELINE_TITLE__: 'One round, four steps'
 __STEPS__:
   - __NAME__: 'Edit'
-    __BODY__: 'The experimenter proposes up to four separate changes to the target files.'
+    __BODY__: 'The experimenter proposes one change to the target files.'
   - __NAME__: 'Eval'
-    __BODY__: 'A shell command, blind judges, or both score each change.'
+    __BODY__: 'A shell command, blind judges, or both score the change.'
   - __NAME__: 'Keep or discard'
-    __BODY__: 'The best change runs again. If it wins twice, it stays. Every other change is undone.'
+    __BODY__: 'A winning change runs again. If it wins twice, it stays. Every other change is undone.'
   - __NAME__: 'Log'
     __BODY__: 'The result goes into experiments.json, and the dashboard updates.'
 __LOOPS__:

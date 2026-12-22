@@ -22,9 +22,9 @@ new_project() {
   echo 10 > t.txt
   printf 'echo "score: $(cat t.txt)"\necho run >> runs.log\n' > eval.sh
 }
-CONFIG='{"goal":"g","method":"shell","command":"bash eval.sh","targets":["t.txt"],"eval_files":["eval.sh"],
+CONFIG='{"goal":"g","method":"shell","command":"bash eval.sh","targets":["t.txt"],"eval_files":["eval.sh"],"batch_size":4,
   "metrics":[{"name":"score","direction":"higher_is_better"}]}'
-JUDGE_CONFIG='{"goal":"g","method":"judge","criteria":"clear","targets":["t.txt"],"eval_files":["eval.sh"]}'
+JUDGE_CONFIG='{"goal":"g","method":"judge","criteria":"clear","targets":["t.txt"],"eval_files":["eval.sh"],"batch_size":4}'
 
 # start <jq filter on the config> [config]: runs init. Sets OUT and CODE.
 start() { call init <<< "$(jq -c "$1" <<< "${2:-${CONFIG}}")"; }
@@ -61,7 +61,7 @@ test_init_rejects_bad_input() {
   echo "Test: init rejects bad input"
   new_project bad-input
   start .; check "a batch of 4 has the limits 12 and 8" "12 8" "$(jq -r '.config | "\(.max_iterations) \(.consecutive_non_improvements_limit)"' .autoresearch/experiments.json)"
-  start '.batch_size=1'; check "a batch of 1 has the limits 10 and 3" "10 3" "$(jq -r '.config | "\(.max_iterations) \(.consecutive_non_improvements_limit)"' .autoresearch/experiments.json)"
+  start 'del(.batch_size)'; check "the default is one candidate with the limits 10 and 5" "1 10 5" "$(jq -r '.config | "\(.batch_size) \(.max_iterations) \(.consecutive_non_improvements_limit)"' .autoresearch/experiments.json)"
   start '.targets=["eval.sh"]'; check "a target that is an eval file" 2 "${CODE}"
   start '.targets=["../x"]'; check "a target outside the project" 2 "${CODE}"
   start '.targets=["none.txt"]'; check "a missing target" 2 "${CODE}"
@@ -84,25 +84,6 @@ test_a_batch_of_four() {
   batch 1 2 3 4 5
   check "more candidates than the batch size are refused" 2 "${CODE}"
   check "the dashboard shows the batch" 1 "$(grep -c '"hypothesis": "write 15"' .autoresearch/dashboard.html)"
-}
-
-test_merge() {
-  echo "Test: merge the winners of a repeatable eval"
-  # The score is 100 minus the size of t.txt, so separate cuts add up.
-  setup() { new_project "$1"; printf 'aaaa\nbbbb\ncccc\n' > t.txt; printf 'grep -q "^b*$" t.txt && echo "score: $((100 - $(wc -c < t.txt)))"\necho run >> runs.log\n' > eval.sh; }
-  CUTS='[{"hypothesis":"a","edits":[{"path":"t.txt","old":"aaaa","new":"a"}]},{"hypothesis":"b","edits":[{"path":"t.txt","old":"bbbb","new":"bb"}]},
-    {"hypothesis":"clash","edits":[{"path":"t.txt","old":"aaaa","new":"aaa"}]},{"hypothesis":"longer","edits":[{"path":"t.txt","old":"cccc","new":"ccccc"}]}]'
-  setup merge; start .; call run <<< "${CUTS}"
-  check "separate winners are kept together" "kept kept discarded discarded" "$(statuses)"
-  check "the target holds both edits" "a bb cccc" "$(tr '\n' ' ' < t.txt | sed 's/ $//')"
-  check "the best score is the merged score" 90 "$(out .best.score)"
-  check "baseline, 4 candidates, 1 merge, 2 reruns" 8 "$(wc -l < runs.log | tr -d ' ')"
-  setup merge-noisy; start '.min_delta=1'; call run <<< "${CUTS}"
-  check "a noisy eval keeps only the best winner" "kept discarded discarded discarded" "$(statuses)"
-  setup merge-worse; start .
-  printf 'if ! grep -q aaaa t.txt && ! grep -q bbbb t.txt; then echo "score: 1"; else echo "score: $((100 - $(wc -c < t.txt)))"; fi\n' > eval.sh; start .
-  call run <<< "${CUTS}"
-  check "a merge that is worse falls back to the best winner" "kept discarded discarded discarded a bbbb cccc" "$(statuses) $(tr '\n' ' ' < t.txt | sed 's/ $//')"
 }
 
 test_edits() {
@@ -136,6 +117,11 @@ test_a_win_must_repeat() {
   check "a lucky score is not kept" "discarded" "$(statuses)"
   check "the note says that the gain did not repeat" "true" "$(out '.results[0].note | contains("did not repeat")')"
   check "the target is back" 10 "$(cat t.txt)"
+  new_project lucky-baseline
+  # The first run of the kept version prints 0, every later run prints the number in t.txt.
+  printf 'echo run >> runs.log\n[ "$(wc -l < runs.log)" -eq 1 ] && echo "score: 0" || echo "score: $(cat t.txt)"\n' > eval.sh
+  start .; batch 9
+  check "a failed rerun corrects an unlucky baseline" "discarded 5" "$(statuses) $(out .best.score)"
   new_project noisy; start '.min_delta=2'
   batch 12; check "a gain equal to min_delta is discarded" "discarded" "$(statuses)"
   batch 13; check "a gain above min_delta is kept" "discarded kept" "$(statuses)"
@@ -192,6 +178,19 @@ test_call_time_and_recovery() {
   check "SIGTERM restores the target" "130 10" "${KILLED_CODE} $(cat t.txt)"
   touch go; call continue
   check "continue goes on after a kill" kept "$(statuses)"
+  new_project killed-hard; printf 'grep -q 11 t.txt && { touch waiting; sleep 20; }\necho "score: $(cat t.txt)"\n' > eval.sh; start .
+  python3 "${LIB_DIR}/loop.py" run < ../killed/batch-input.json > killed.json 2>/dev/null &
+  KILLED_PID=$!
+  for _ in $(seq 100); do [ -f waiting ] && break; sleep 0.1; done
+  kill -KILL "${KILLED_PID}"; wait "${KILLED_PID}" 2>/dev/null || true
+  start .
+  check "init after SIGKILL does not drop the only copy of the kept version" "2 11 10" "${CODE} $(cat t.txt .autoresearch/snapshot/t.txt | tr '\n' ' ' | sed 's/ $//')"
+  call restore; start .
+  check "init works after a restore" "0 10" "${CODE} $(cat t.txt)"
+  new_project call-time; printf 'sleep 1\necho "score: $(cat t.txt)"\n' > eval.sh; start .
+  AR_LOOP_CALL_SECONDS=0 batch 11
+  check "one call never starts the rerun after its time is over" "continue 2" "$(out '.next + " " + (.eval_runs | tostring)')"
+  cd ../killed
   echo user > t.txt; batch 12
   check "an edit from outside the loop is not overwritten" "2 user" "${CODE} $(cat t.txt)"
   call restore; check "restore brings the kept version back" 11 "$(cat t.txt)"
@@ -214,7 +213,10 @@ test_two_blind_judges() {
   check "the target holds the judged winner" 13 "$(cat t.txt)"
   batch 15; call judged 5-1-1:A 5-1-2:B; call judged 5-2-1:A 5-2-2:A
   check "a vote for the kept version blocks the keep" 13 "$(cat t.txt)"
-  batch 16; call judged 6-1-1:error 6-1-2:B
+  batch 17; echo user > t.txt; call judged 6-1-1:A 6-1-2:B
+  check "an edit made while judges work is not overwritten" "2 user" "${CODE} $(cat t.txt)"
+  call restore; call judged 6-1-1:tie 6-1-2:tie
+  batch 16; call judged 7-1-1:error 7-1-2:B
   check "a judge error is a discard" "true" "$(out '.results[0].note | contains("a judge gave no verdict")')"
 }
 
@@ -245,7 +247,6 @@ TEST_GROUPS=(
   test_headroom_gate
   test_init_rejects_bad_input
   test_a_batch_of_four
-  test_merge
   test_edits
   test_no_stale_cache
   test_a_win_must_repeat
