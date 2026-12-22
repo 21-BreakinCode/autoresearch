@@ -308,7 +308,7 @@
       } else {
         const score = iter.scores[primaryMetric];
         const delta = iter.delta ? iter.delta[primaryMetric] : 0;
-        const deltaStr = delta > 0 ? `+${delta}` : `${delta}`;
+        const deltaStr = delta == null ? '—' : delta > 0 ? `+${delta}` : `${delta}`;
         const deltaCls = delta < 0 && metricDirection === 'lower_is_better' ? 'delta-negative'
           : delta > 0 && metricDirection === 'higher_is_better' ? 'delta-negative'
           : delta === 0 ? 'delta-zero' : 'delta-positive';
@@ -318,7 +318,7 @@
 
         tbody.innerHTML += `<tr class="${rowCls} expandable" onclick="toggleDetail('detail-${iter.id}')">
           <td>${iter.id}</td>
-          <td>${score}</td>
+          <td>${score ?? '—'}</td>
           <td class="${deltaCls}">${deltaStr}</td>
           <td><span class="status-badge ${statusBadge}">${statusLabel}</span></td>
           <td>${iter.hypothesis}</td>

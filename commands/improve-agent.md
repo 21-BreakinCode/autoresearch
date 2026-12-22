@@ -24,7 +24,7 @@ Read the "Known-answer test" section of `eval/<name>/EVAL.md`.
 Read `${CLAUDE_PLUGIN_ROOT}/commands/improve.md` and follow it from Step 1. These answers are already known, so improve does not ask for them again:
 
 - the goal and the target files
-- the eval method, the shell command, the metric and its direction, and the min delta, from the Settings block of `EVAL.md`
+- the eval method, the shell command, the metric with its direction, best possible score, and target, and the min delta, from the Settings block of `EVAL.md`
 - the LLM judge criteria, from the same block
 - the eval files, from the Settings block
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.1.0 — 2026-12-23
+
+- **feat:** `/autoresearch:improve` does not start when no change could be kept: every metric already meets its target, or the best possible gain is not above `min_delta`. It asks for the best possible score of a shell metric. The loop also stops when a keep uses up the room to gain.
+- **feat:** Metric targets now work. `experiments.json` stored an empty metric list, so no script could check a target.
+- **feat:** A gain must repeat. The best candidate runs again next to the last kept version, and the second gain must also be above `min_delta`. For judges, a second pair must agree.
+- **feat:** `batch_size` evaluates 2 to 4 candidates in one round, each from the last kept version. It is off by default: in live runs it saved no model calls and gave no better result. A `screen_command` picks the one candidate of a batch for a full, expensive eval.
+- **feat:** The loop stops after 5 candidates in a row without a keep, not 3. The rerun allows more tries with fewer false keeps.
+- **feat:** The script writes the task file of each judge: the criteria and the two blind versions. The model passes only its path.
+- **fix:** Two judges with swapped order replace three judges, and both must prefer the edit. With three, a judge that always picks A kept every edit, because the edit was A for two of them.
+- **fix:** In a composite eval, the judges now count. They look at the winner of the shell metric, and drop it when both prefer the last kept version.
+- **fix:** Two candidates of the same size no longer share a cached build, such as Python bytecode.
+- **refactor:** `ar_loop` (`lib/loop.py`) does the fixed-rule work of the loop: baseline, size caps, evals, votes, keep or discard, log, dashboard, eval guard, and stop. The model only proposes candidates and spawns judges. It replaces `lib/eval.sh`, `lib/judge.sh`, `lib/snapshot.sh`, and `lib/experiment-log.sh`. A dashboard failure is a warning and no longer stops the loop.
+- **test:** `tests/test_loop.sh` covers `ar_loop` and runs in CI.
+
 ## 3.0.1 — 2026-12-21
 
 - **docs:** The `eval-design` skill says in T7 what a request to run the eval N times means: N consecutive runs on one frozen version of the target, and each run scores full marks. Any change to the target resets the count, a fresh subagent grades each run, and the report gives the score of each run.

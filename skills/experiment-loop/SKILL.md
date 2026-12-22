@@ -1,204 +1,106 @@
 ---
 name: experiment-loop
-description: "Core iteration logic for autoresearch: edit target, run eval, keep or discard, update dashboard, repeat."
+description: "Core iteration logic for autoresearch: propose a candidate, let ar_loop evaluate them, keep only a gain that repeats, repeat."
 ---
 
 # Experiment Loop
 
-You are running an autonomous improvement loop. Each iteration follows a strict protocol.
+You think of changes. The script `ar_loop` does the rest: it applies each candidate, runs the eval, reruns the apparent winner, keeps or discards, writes the log and the dashboard, guards the eval, and decides when to stop. `/autoresearch:improve` already ran `ar_loop init`, so the baseline is set and a gain is possible.
 
-## Before Each Iteration
+Never edit a target file, an eval file, `program.md`, or `experiments.json` yourself. A candidate is a proposal, and only `ar_loop` puts it in place.
 
-1. Read `.autoresearch/experiments.json` to understand:
-   - The goal and constraints from the config
-   - What was tried before (avoid repeating failed approaches)
-   - The current best score
-   - How many consecutive non-improvements happened
+Your prompt gives the path of `loop.sh`. Source it in each Bash call, from the project root:
 
-2. Read the target file(s) listed in `.autoresearch/program.md`
-
-   **On the first iteration only**, take the baseline revert point before any
-   edit:
-   ```bash
-   source "${CLAUDE_PLUGIN_ROOT}/lib/common.sh"
-   source "${CLAUDE_PLUGIN_ROOT}/lib/snapshot.sh"
-   ar_snapshot_save <target_files>
-   ```
-   The snapshot holds the **last known good** state. It advances only on a
-   keep. Never save before an edit, or a crash mid-edit will poison the revert
-   point. No git repo is required at the target.
-
-3. Decide what to try next:
-   - **If first iteration:** Make the most obvious improvement based on the goal
-   - **If previous iterations improved:** Continue in a similar direction, refine further
-   - **If 2+ consecutive non-improvements:** Shift strategy entirely. Do not tweak. Try a fundamentally different approach.
-   - **If stuck and need knowledge:** Use WebSearch + `npx defuddle parse <url> --md` to research. Log as a research entry (see Research Protocol below). This does NOT count as an iteration.
-
-## Dashboard Page
-
-The dashboard is the local file `.autoresearch/dashboard.html`. The setup command opened it once, and it reloads itself every 10 s while `status` is `running`. To update it, run `ar_dashboard_generate`. There is nothing to publish.
-
-## Stopping Early
-
-When the loop stops before it finishes, mark the stop on the dashboard before you report it. The page then stops reloading and shows its "Needs you" block.
-
-- A stop that asks the user a question: `ar_log_set_status "paused"`
-- Any other stop on a failure: `ar_log_set_status "error"`
-
-Then run `ar_dashboard_generate || true`, and report the reason in the chat.
-
-## The Iteration Protocol
-
-### 1. Plan
-
-Write a one-line hypothesis: what you plan to change and why you expect it to improve the metric.
-
-### 2. Edit
-
-Make the edit to the target file(s). **One hypothesis per iteration.** Keep changes focused and minimal, one idea at a time.
-
-If the Constraints in program.md set a size cap, check each capped file with `wc -c < <file>`. A file over its cap is a discard without eval: run `ar_snapshot_restore <target_files>` and log `status: "discarded"` with "over size cap" in reasoning.
-
-### 3. Eval
-
-**For shell command evals:**
-
-Run the eval command using Bash:
 ```bash
-<eval_command> 2>&1
+source "<path of loop.sh>" && ar_loop status
 ```
 
-Extract the metric score from the output. Look for patterns like `metric_name: value`, `metric_name=value`, or `metric_name value`.
+`ar_loop status` prints the goal, the target files, and the history. Run it first, and read the target files once.
 
-If the command crashes (non-zero exit without a score):
-- This counts as an eval error
-- Revert the edit: `ar_snapshot_restore <target_files>`
-- Log the iteration as `status: "discarded"` with the error in reasoning
-- If 2 consecutive eval errors, STOP and ask the user (see Stopping Early, `paused`)
+## Follow "next"
 
-**For LLM-as-judge evals (blind paired judges):**
+Every `ar_loop` call prints one JSON object. Its `next` field is the next step:
 
-Three fresh `autoresearch:judge` agents compare the last kept version with your edit. The editor's own score is biased toward its edit, so the judges decide.
+| `next` | What you do |
+|---|---|
+| `propose` | Think of candidates, then `ar_loop run` |
+| `continue` | `ar_loop continue`. The batch needs more time than one Bash call has |
+| `judge` | Spawn the judges, then `ar_loop judged` |
+| `stop` | Report the result |
 
-1. Stage one blind copy per judge:
-   ```bash
-   source "${CLAUDE_PLUGIN_ROOT}/lib/judge.sh"
-   for judge_id in 1 2 3; do
-     echo "judge ${judge_id}: edited=$(ar_judge_stage "${judge_id}" <target_files>)"
-   done
-   ```
-   Note each judge's `edited` label from the output.
-2. Spawn the three judges in parallel, in one message, with `subagent_type: "autoresearch:judge"` and `run_in_background: false`. A background judge reports to the main session instead of to you, and the tally never happens. Give judge `<id>` exactly two things:
-   - The LLM Judge Criteria from program.md, word for word
-   - Each target path under `.autoresearch/judge/<id>/A/` and under `.autoresearch/judge/<id>/B/`
+Give each `run` and `continue` call a Bash `timeout` of 600000.
 
-   Keep the judge blind: the prompt holds only those two things.
-3. Tally the votes:
-   ```bash
-   ar_judge_tally "<edited_1>:<verdict_1>" "<edited_2>:<verdict_2>" "<edited_3>:<verdict_3>"
-   ```
-   Log `{"better_votes": <better>}` as scores and `{"better_votes": <better - worse>}` as delta. Put each judge's reason in `reasoning`.
+## Propose
 
-| Trigger | First fix | Still failing |
-|---|---|---|
-| A judge returns `error` or no valid JSON line | Re-spawn that judge once | Count it as an eval error |
-| The Agent tool is missing or refuses to spawn | None | STOP (see Stopping Early, `error`) and report: "Judges cannot spawn. Check `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` (needs 2 or more)." |
+Send up to `max_candidates` candidates in one call. It is 1 by default, so each idea can use what the last result showed.
 
-A judge failure never falls back to scoring the edit yourself.
-
-**For composite evals:**
-
-Run the shell command first, then the blind paired judges. Log both. The shell metric decides keep or discard.
-
-**Eval guard (every eval method):**
-
-After the eval and before Compare, make sure that the eval files and `program.md` did not change:
 ```bash
-source "${CLAUDE_PLUGIN_ROOT}/lib/eval-check.sh"
-ar_eval_guard
+source "<path of loop.sh>" && ar_loop run <<'JSON'
+[
+  {"hypothesis": "Fewer words before the first command raise the score",
+   "reasoning": "ASSUME: the reader stops at the long introduction",
+   "diff_summary": "cut the introduction to one line",
+   "edits": [{"path": "docs/guide.md", "old": "<text that occurs once>", "new": "<new text>"}]}
+]
+JSON
 ```
 
-Exit 0: go on to Compare. Exit 1 prints one `changed: <path>` line for each changed file. Exit 2 means the fingerprint is gone. On exit 1 or 2, run `ar_snapshot_restore <target_files>`, then STOP (see Stopping Early, `error`) and report: "The eval changed during the loop: <changed lines>. Check the change, then run /autoresearch:improve again." Never record a new fingerprint to go on.
+- An edit is `old` and `new`, or `content` with the whole new file. `old` must occur exactly once.
+- Each candidate starts from the last kept version, not from the candidate before it.
+- One hypothesis for each candidate, and a small change. Then a gain has one clear cause.
+- Make the candidates of a batch different ideas, not four sizes of one idea. Only the best one is kept.
 
-### 4. Compare
+Read `results` before the next batch:
 
-**LLM-as-judge evals:** the tally's `keep` field is the decision. Skip the rest of this step.
+- "Try it again on top of candidate N": the idea also won. Propose it again, adapted to the new kept version.
+- "the gain did not repeat": it was noise. Do not propose it again.
+- After a batch with no keep, change the approach. Do not tweak the same idea.
+- After a keep, read the target again only if you need its new text.
 
-**Shell and composite evals:** compare the new score against the previous best score (not baseline, the running best).
+## Judge
 
-Calculate the delta: `new_score - previous_best_score`
+`judges` lists the judges that must vote. For each one, spawn an `autoresearch:judge` agent. Spawn all of them in one message, with `run_in_background: false`. A background judge reports to the main session, and the vote never arrives.
 
-Decide with the metric direction and `min_delta` from the experiments.json config:
+The whole prompt of a judge is `Judge task: <task>`, with its `task` path. The file holds the criteria and the two blind versions. Add nothing, because any other word can tell the judge which version is new.
+
+Then send every vote in one call:
+
 ```bash
-ar_eval_is_improvement "<new_score>" "<previous_best_score>" "<direction>" "<min_delta>"
-```
-Exit code 0 means improved. A gain at or below `min_delta` is a discard, so it counts toward the stopping limit.
-
-### 5. Keep or Discard
-
-**If improved (keep):**
-```bash
-ar_snapshot_save <target_files>
-```
-
-This advances the revert point to the new best state. A later discard falls
-back to *this* iteration, not the original baseline.
-
-Log the iteration to experiments.json with `status: "kept"` and your one-line reasoning.
-
-**If not improved (discard):**
-```bash
-ar_snapshot_restore <target_files>
+source "<path of loop.sh>" && ar_loop judged 1-1-1:A 1-1-2:tie
 ```
 
-Log the iteration to experiments.json with `status: "discarded"`, your reasoning, and the attempted change in `diff_summary`. The dashboard shows your thinking, not just scores.
+If a judge returns no valid verdict, spawn it once more. If it fails again, its verdict is `error`. If the Agent tool is missing or refuses to spawn, run `ar_loop stop error "Judges cannot spawn. Check CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH (needs 2 or more)."` Never judge a candidate yourself.
 
-### 6. Update Dashboard
+## Research
 
-This step is **BLOCKING**. If it fails, stop the loop.
+If you are out of ideas because you lack knowledge, use WebSearch, then `npx defuddle parse <url> --md`. Log what you learned. It does not count as a candidate:
 
-Generate the updated dashboard:
 ```bash
-source "${CLAUDE_PLUGIN_ROOT}/lib/dashboard.sh"
-ar_dashboard_generate
+source "<path of loop.sh>" && ar_loop research <<'JSON'
+{"query": "<query>", "urls": ["<url>"], "learned": "<what you learned>"}
+JSON
 ```
 
-If `ar_dashboard_generate` returns non-zero:
-1. Attempt to fix the issue (for example, re-read the template, check experiments.json validity)
-2. Try generating again
-3. If it still fails, STOP the loop (see Stopping Early, `error`) and report: "Dashboard generation failed. Iteration paused. Error: <details>"
+## Problems
 
-### 7. Check Stopping Condition
+- Exit 2 is bad input. The message names the fix.
+- "differs from the last kept version": something edited a target outside the loop. Report it. Run `ar_loop restore` only if the edit is yours.
+- If you must ask the user something, run `ar_loop stop paused "<question>"` first.
+- `ar_loop` stops by itself when an eval file changes. Never record a new fingerprint to go on.
 
-Read the config from experiments.json:
-- `max_iterations`: maximum number of experiment iterations
-- `consecutive_non_improvements_limit`: stop after this many consecutive discards
+## Report
 
-Check:
-1. Has the experiment count reached `max_iterations`? → STOP
-2. Have we hit `consecutive_non_improvements_limit` consecutive discards? → STOP
-3. If config has metric thresholds, have all been met? → STOP
-4. Otherwise → next iteration
+If a note says "the gain did not repeat", the rerun also corrected an unlucky first score. Then `best` minus the baseline is not all gain from the edits. Say so, and with 0 kept report no gain.
 
-### 8. Report When Done
-
-When the loop stops, update the status:
-```bash
-source "${CLAUDE_PLUGIN_ROOT}/lib/experiment-log.sh"
-ar_log_set_status "complete"
-```
-
-Regenerate the dashboard one final time. The page stops reloading once the status is not `running`.
-
-Print a summary to the user. Lead with the result. Write it in the writing rules of `agents/experimenter.md`. Leave out a bucket that has nothing in it:
+When `next` is `stop`, print this summary in the writing rules of `agents/experimenter.md`. Leave out a bucket that has nothing in it:
 
 ```
 Done:
-- Best <best_score> at iteration <N>, from baseline <baseline_score> (<percentage>% better).
-- <total> iterations: <kept> kept, <discarded> discarded.
+- Best <best score>, from baseline <baseline score>. Each kept gain repeated in a second run.
+- <candidates> candidates: <kept> kept, <the rest> discarded. <eval_runs> eval runs.
 
 Broken:
-- <the stop reason, if the loop stopped on an error or a pause, with its cause in one line>
+- <stop_reason, if status is paused or error>
 
 Needs you:
 - <a decision only the user can make, such as merging the kept change or raising max_iterations>
@@ -208,22 +110,3 @@ Next:
 
 Dashboard: file://<absolute path of .autoresearch/dashboard.html>
 ```
-
-## Research Protocol
-
-When you need external knowledge during the loop:
-
-1. Use WebSearch to find relevant URLs
-2. Use Bash to run: `npx defuddle parse <url> --md`
-3. Read the output and extract useful knowledge
-4. Log the research:
-
-```bash
-source "${CLAUDE_PLUGIN_ROOT}/lib/experiment-log.sh"
-ar_log_append_research <next_id> "<query>" '["<url1>", "<url2>"]' "<what you learned>"
-```
-
-5. Regenerate the dashboard (research entries show as info rows)
-6. Proceed to the next iteration with the new knowledge
-
-Research does NOT count toward the iteration limit or consecutive non-improvement count.
