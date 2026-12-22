@@ -90,7 +90,7 @@ JSON
 
 ## Report
 
-With 0 kept, `best` can still differ from the baseline: a rerun corrected an unlucky first score. Report the baseline, not a gain.
+If a note says "the gain did not repeat", the rerun also corrected an unlucky first score. Then `best` minus the baseline is not all gain from the edits. Say so, and with 0 kept report no gain.
 
 When `next` is `stop`, print this summary in the writing rules of `agents/experimenter.md`. Leave out a bucket that has nothing in it:
 

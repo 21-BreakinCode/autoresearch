@@ -661,7 +661,9 @@ def stop_command(arguments):
 def restore_command(_):
     log = read_log()
     restore_kept(log["config"]["targets"])
-    print_result(log, "continue" if os.path.exists(BATCH_FILE) else "propose")
+    if log["status"] != "running":
+        drop_open_batch(log["config"])
+    print_result(log, "stop" if log["status"] != "running" else "continue" if os.path.exists(BATCH_FILE) else "propose")
 
 
 def status_command(_):

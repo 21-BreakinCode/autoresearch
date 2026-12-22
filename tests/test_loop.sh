@@ -185,10 +185,10 @@ test_call_time_and_recovery() {
   KILLED_PID=$!
   for _ in $(seq 100); do [ -f waiting ] && break; sleep 0.1; done
   kill -KILL "${KILLED_PID}"; wait "${KILLED_PID}" 2>/dev/null || true
-  start .
+  call stop paused "asks the user"; start .
   check "init after SIGKILL does not drop the only copy of the kept version" "2 11 10" "${CODE} $(cat t.txt .autoresearch/snapshot/t.txt | tr '\n' ' ' | sed 's/ $//')"
-  call restore; start .
-  check "init works after a restore" "0 10" "${CODE} $(cat t.txt)"
+  call restore; echo 20 > t.txt; start .
+  check "init after a restore keeps later work" "0 20" "${CODE} $(cat t.txt)"
   new_project call-time; printf 'sleep 1\necho "score: $(cat t.txt)"\n' > eval.sh; start .
   AR_LOOP_CALL_SECONDS=0 batch 11
   check "one call never starts the rerun after its time is over" "continue 2" "$(out '.next + " " + (.eval_runs | tostring)')"
