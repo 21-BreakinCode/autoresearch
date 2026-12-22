@@ -185,29 +185,40 @@ def edited_text(kept_text, edit):
     return kept_text.replace(old, new), None
 
 
-def candidate_path(number, path):
-    return os.path.join(CANDIDATES_DIR, str(number), path)
+def candidate_path(folder, path):
+    return os.path.join(CANDIDATES_DIR, folder, path)
 
 
-def build_candidate(number, proposal, config):
-    """Writes the candidate files. Returns why it cannot be evaluated, or None."""
-    for path in config["targets"]:
-        copy_into(os.path.join(KEPT_DIR, path), candidate_path(number, path))
-    edits = proposal.get("edits") or []
+def kept_texts(targets):
+    texts = {}
+    for path in targets:
+        with open(os.path.join(KEPT_DIR, path), newline="") as handle:
+            texts[path] = handle.read()
+    return texts
+
+
+def apply_edits(texts, edits):
+    """The texts with every edit applied, or why one edit does not apply."""
+    edited = dict(texts)
     for edit in edits:
         path = edit.get("path")
-        if path not in config["targets"]:
-            return f"{path} is not a target file"
-        with open(candidate_path(number, path), newline="") as handle:
-            text, problem = edited_text(handle.read(), edit)
+        if path not in edited:
+            return None, f"{path} is not a target file"
+        text, problem = edited_text(edited[path], edit)
         if problem:
-            return f"{path}: {problem}"
-        with open(candidate_path(number, path), "w", newline="") as handle:
+            return None, f"{path}: {problem}"
+        edited[path] = text
+    return edited, None
+
+
+def write_candidate(folder, texts, config):
+    """Writes the candidate files. Returns why they cannot be evaluated, or None."""
+    for path, text in texts.items():
+        copy_into(os.path.join(KEPT_DIR, path), candidate_path(folder, path))
+        with open(candidate_path(folder, path), "w", newline="") as handle:
             handle.write(text)
-    if all(same_content(candidate_path(number, path), os.path.join(KEPT_DIR, path)) for path in config["targets"]):
-        return "it changes nothing"
     for path, cap in config["size_caps"].items():
-        size = os.path.getsize(candidate_path(number, path))
+        size = os.path.getsize(candidate_path(folder, path))
         if size > cap:
             return f"over size cap: {path} is {size} bytes, the cap is {plain_number(cap)}"
     return None
@@ -248,13 +259,18 @@ def run_batch_command(_):
         fail_with("ar_loop run", "each candidate needs a hypothesis")
     shutil.rmtree(CANDIDATES_DIR, ignore_errors=True)
     first_id = len(log["iterations"]) + 1
+    kept = kept_texts(log["config"]["targets"])
     batch = {"number": log.get("batches", 0) + 1, "phase": "eval", "candidates": []}
     for offset, proposal in enumerate(proposals):
         number = first_id + offset
         candidate = {"id": number, "hypothesis": proposal["hypothesis"], "status": "open", "note": "",
                      "reasoning": proposal.get("reasoning", ""), "scores": None, "screen": None,
-                     "diff_summary": proposal.get("diff_summary", ""), "eval_error": False}
-        problem = build_candidate(number, proposal, log["config"])
+                     "diff_summary": proposal.get("diff_summary", ""), "eval_error": False,
+                     "edits": proposal.get("edits") or [], "folder": str(number)}
+        texts, problem = apply_edits(kept, candidate["edits"])
+        if texts == kept:
+            problem = "it changes nothing"
+        problem = problem or write_candidate(candidate["folder"], texts, log["config"])
         if problem:
             reject(candidate, f"not evaluated: {problem}")
         batch["candidates"].append(candidate)
@@ -283,6 +299,9 @@ def next_eval(log, batch):
         if batch.get("kept_rerun") is None:
             return None, "kept_rerun", config["eval_command"]
         return (winner, "rerun", config["eval_command"]) if winner.get("rerun") is None else None
+    if batch["phase"] == "merge":
+        merged = batch["merged"]
+        return (merged, "scores", config["eval_command"]) if merged["scores"] is None else None
     if config["screen_command"] and len(candidates) > 1:
         unscreened = [candidate for candidate in candidates if candidate["screen"] is None]
         if unscreened:
@@ -311,7 +330,7 @@ def evaluate_version(log, candidate, command):
     try:
         if candidate is not None:
             for path in targets:
-                put_in_place(candidate_path(candidate["id"], path), path)
+                put_in_place(candidate_path(candidate["folder"], path), path)
         return evaluate(log, command)
     finally:
         restore_kept(targets)
@@ -335,7 +354,7 @@ def run_evals(log, batch):
             stop_loop(log, "paused", f"the kept version no longer evaluates: {error}")
         if error:
             reject(candidate, f"eval error: {error}", error=True)
-            if key == "rerun":
+            if batch["phase"] in ("merge", "confirm"):
                 return True
         elif candidate is None:
             batch[key] = scores
@@ -346,7 +365,7 @@ def run_evals(log, batch):
 
 
 def pick_shell_winner(log, batch):
-    """Leaves at most one open candidate, the best one that beats min_delta."""
+    """Leaves at most one open candidate, the best one that beats min_delta. The others that beat it become also_won."""
     config, primary = log["config"], log["config"]["metrics"][0]
     name = primary["name"]
     best_score = log["best"][name]
@@ -356,10 +375,42 @@ def pick_shell_winner(log, batch):
     winner = best_of(primary, winners, "scores") if winners else None
     for candidate in candidates:
         if candidate in winners and candidate is not winner:
-            reject(candidate, f"it also beat the kept version. Try it again on top of candidate {winner['id']}.")
+            reject(candidate, f"it also beat the kept version. Try it again on top of candidate {winner['id']}")
+            candidate["also_won"] = True
         elif candidate is not winner:
             reject(candidate, f"no gain above {plain_number(config['min_delta'])}")
     return winner
+
+
+def merged_winners(log, batch, winner):
+    """One version with every winner whose edits still apply on top of the best one, or None.
+
+    Only for a repeatable eval, one with min_delta 0. On a noisy eval, a lucky candidate would ride along
+    with a real gain, and no rerun could tell the two apart.
+    """
+    config, primary = log["config"], log["config"]["metrics"][0]
+    others = [candidate for candidate in batch["candidates"] if candidate.get("also_won")]
+    if config["min_delta"] > 0 or not others:
+        return None
+    others.sort(key=lambda candidate: gain(primary, candidate["scores"][primary["name"]], 0), reverse=True)
+    texts, _ = apply_edits(kept_texts(config["targets"]), winner["edits"])
+    members = []
+    for candidate in others:
+        combined, problem = apply_edits(texts, candidate["edits"])
+        if not problem and combined != texts and not any("content" in edit for edit in candidate["edits"]):
+            texts = combined
+            members.append(candidate["id"])
+    folder = f"{winner['id']}-merged"
+    if not members or write_candidate(folder, texts, config):
+        return None
+    return {"id": winner["id"], "folder": folder, "members": members, "scores": None, "status": "open"}
+
+
+def use_merged_if_better(log, batch, winner):
+    merged, primary = batch["merged"], log["config"]["metrics"][0]
+    name = primary["name"]
+    if merged["scores"] and gain(primary, merged["scores"][name], winner["scores"][name]) > 0:
+        winner.update(folder=merged["folder"], scores=merged["scores"], merged_with=merged["members"])
 
 
 def shell_win_is_confirmed(log, batch, winner):
@@ -383,11 +434,22 @@ def stage_judges(config, candidate, pair):
         kept_label = "B" if edited_label == "A" else "A"
         folder = os.path.join(JUDGE_DIR, judge_id)
         for path in config["targets"]:
-            copy_into(candidate_path(candidate["id"], path), os.path.join(folder, edited_label, path))
+            copy_into(candidate_path(candidate["folder"], path), os.path.join(folder, edited_label, path))
             copy_into(os.path.join(KEPT_DIR, path), os.path.join(folder, kept_label, path))
-        judges.append({"judge": judge_id, "A": [os.path.join(folder, "A", path) for path in config["targets"]],
-                       "B": [os.path.join(folder, "B", path) for path in config["targets"]]})
+        judges.append({"judge": judge_id, "task": write_judge_task(folder, config)})
     return judges
+
+
+def write_judge_task(folder, config):
+    """The whole input of a judge, so no prompt can leak which version is new or change the criteria."""
+    lines = ["# Judge task", "", "## Criteria", "", config["llm_judge_criteria"], "", "## Files", ""]
+    for path in config["targets"]:
+        for label in ("A", "B"):
+            lines.append(f"- Version {label}: {os.path.abspath(os.path.join(folder, label, path))}")
+    task_file = os.path.abspath(os.path.join(folder, "task.md"))
+    with open(task_file, "w") as handle:
+        handle.write("\n".join(lines) + "\n")
+    return task_file
 
 
 def ask_judges(log, batch, candidates, pair):
@@ -448,7 +510,7 @@ def pick_judged_winner(batch):
     winners = [candidate for candidate in candidates if candidate["votes"][-1] == ["edit", "edit"]]
     for candidate in candidates:
         if candidate in winners[1:]:
-            reject(candidate, f"it also won its comparison. Try it again on top of candidate {winners[0]['id']}.")
+            reject(candidate, f"it also won its comparison. Try it again on top of candidate {winners[0]['id']}")
         elif candidate not in winners:
             reject(candidate, f"not preferred in both orders: votes {', '.join(candidate['votes'][-1])}")
     return winners[0] if winners else None
@@ -475,7 +537,13 @@ def advance(log, batch):
         winner = pick_shell_winner(log, batch)
         if winner is None:
             finish_batch(log, batch, None)
-        batch.update(phase="confirm", winner=winner["id"], kept_rerun=None)
+        merged = merged_winners(log, batch, winner)
+        batch.update(phase="merge" if merged else "confirm", winner=winner["id"], merged=merged, kept_rerun=None)
+        write_json(BATCH_FILE, batch)
+        advance(log, batch)
+    if batch["phase"] == "merge":
+        use_merged_if_better(log, batch, open_candidates(batch)[0])
+        batch["phase"] = "confirm"
         write_json(BATCH_FILE, batch)
         advance(log, batch)
     winner = next(iter(open_candidates(batch)), None)
@@ -499,10 +567,17 @@ def logged_scores(log, candidate):
 
 def finish_batch(log, batch, winner):
     log["batches"] = batch["number"]
+    merged_with = winner.get("merged_with", []) if winner else []
     for candidate in batch["candidates"]:
-        kept = candidate is winner
+        kept = candidate is winner or candidate["id"] in merged_with
         scores, delta = logged_scores(log, candidate)
-        note = "kept: the gain repeated" if kept else candidate["note"]
+        note = candidate["note"]
+        if candidate is winner:
+            note = "kept: the gain repeated"
+            if merged_with:
+                note += f", merged with {', '.join(str(member) for member in merged_with)}"
+        elif kept:
+            note = f"kept: merged into candidate {winner['id']}"
         log["iterations"].append({
             "id": candidate["id"], "type": "experiment", "batch": batch["number"], "timestamp": now(),
             "hypothesis": candidate["hypothesis"], "reasoning": f"{note}. {candidate['reasoning']}".strip(),
@@ -512,7 +587,7 @@ def finish_batch(log, batch, winner):
         candidate["note"] = note
     if winner:
         for path in log["config"]["targets"]:
-            put_in_place(candidate_path(winner["id"], path), path)
+            put_in_place(candidate_path(winner["folder"], path), path)
         save_kept(log["config"]["targets"])
         log["best"] = logged_scores(log, winner)[0]
     write_json(LOG_FILE, log)

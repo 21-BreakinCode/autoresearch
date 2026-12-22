@@ -86,6 +86,25 @@ test_a_batch_of_four() {
   check "the dashboard shows the batch" 1 "$(grep -c '"hypothesis": "write 15"' .autoresearch/dashboard.html)"
 }
 
+test_merge() {
+  echo "Test: merge the winners of a repeatable eval"
+  # The score is 100 minus the size of t.txt, so separate cuts add up.
+  setup() { new_project "$1"; printf 'aaaa\nbbbb\ncccc\n' > t.txt; printf 'grep -q "^b*$" t.txt && echo "score: $((100 - $(wc -c < t.txt)))"\necho run >> runs.log\n' > eval.sh; }
+  CUTS='[{"hypothesis":"a","edits":[{"path":"t.txt","old":"aaaa","new":"a"}]},{"hypothesis":"b","edits":[{"path":"t.txt","old":"bbbb","new":"bb"}]},
+    {"hypothesis":"clash","edits":[{"path":"t.txt","old":"aaaa","new":"aaa"}]},{"hypothesis":"longer","edits":[{"path":"t.txt","old":"cccc","new":"ccccc"}]}]'
+  setup merge; start .; call run <<< "${CUTS}"
+  check "separate winners are kept together" "kept kept discarded discarded" "$(statuses)"
+  check "the target holds both edits" "a bb cccc" "$(tr '\n' ' ' < t.txt | sed 's/ $//')"
+  check "the best score is the merged score" 90 "$(out .best.score)"
+  check "baseline, 4 candidates, 1 merge, 2 reruns" 8 "$(wc -l < runs.log | tr -d ' ')"
+  setup merge-noisy; start '.min_delta=1'; call run <<< "${CUTS}"
+  check "a noisy eval keeps only the best winner" "kept discarded discarded discarded" "$(statuses)"
+  setup merge-worse; start .
+  printf 'if ! grep -q aaaa t.txt && ! grep -q bbbb t.txt; then echo "score: 1"; else echo "score: $((100 - $(wc -c < t.txt)))"; fi\n' > eval.sh; start .
+  call run <<< "${CUTS}"
+  check "a merge that is worse falls back to the best winner" "kept discarded discarded discarded a bbbb cccc" "$(statuses) $(tr '\n' ' ' < t.txt | sed 's/ $//')"
+}
+
 test_edits() {
   echo "Test: edits"
   new_project edits; printf 'a b a\n10\n' > t.txt; printf 'echo "score: $(tail -1 t.txt)"\n' > eval.sh; start '.size_caps={"t.txt":20}'
@@ -183,6 +202,7 @@ test_two_blind_judges() {
   new_project judges; start . "${JUDGE_CONFIG}"; batch 11 12
   check "two judges for each candidate" "1-1-1 1-1-2 2-1-1 2-1-2" "$(out '[.judges[].judge] | join(" ")')"
   check "the first judge sees the edit as A" "11 10" "$(cat .autoresearch/judge/1-1-1/A/t.txt .autoresearch/judge/1-1-1/B/t.txt | tr '\n' ' ' | sed 's/ $//')"
+  check "the task file holds the criteria and no hint" "clear 0" "$(sed -n 5p .autoresearch/judge/1-1-1/task.md) $(grep -ciE 'edit|new|kept' .autoresearch/judge/1-1-1/task.md || true)"
   check "the second judge sees the edit as B" "10 11" "$(cat .autoresearch/judge/1-1-2/A/t.txt .autoresearch/judge/1-1-2/B/t.txt | tr '\n' ' ' | sed 's/ $//')"
   call judged 1-1-1:A; check "a missing verdict is refused" 2 "${CODE}"
   call judged 1-1-1:A 1-1-2:A 2-1-1:A 2-1-2:A
@@ -225,6 +245,7 @@ TEST_GROUPS=(
   test_headroom_gate
   test_init_rejects_bad_input
   test_a_batch_of_four
+  test_merge
   test_edits
   test_no_stale_cache
   test_a_win_must_repeat

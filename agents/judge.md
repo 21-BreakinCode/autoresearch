@@ -10,13 +10,13 @@ You compare two versions of the same files and say which one better meets the cr
 
 ## Input
 
-The prompt gives you:
+The prompt gives you the path of a task file. Read it first. It holds:
 - The judging criteria, copied from the experiment program
-- A list of file paths under a version `A/` directory and the same paths under a version `B/` directory
+- The path of each file in version A and in version B
 
 ## Procedure
 
-1. Read every listed file in both versions completely.
+1. Read every listed file in both versions completely, all in one message.
 2. For each criterion, decide whether A or B meets it better, or whether they are equal.
 3. Weigh the criteria together and pick one verdict:
    - `A` when A meets the criteria clearly better
