@@ -99,6 +99,15 @@ test_edits() {
   check "a candidate over the size cap is refused" "true" "$(out '.results[3].note | contains("over size cap")')"
 }
 
+test_no_stale_cache() {
+  echo "Test: no stale cache"
+  new_project cache; echo 'n = 10' > t.py
+  printf 'python3 -c "import t; print(t.n)" | sed "s/^/score: /"\n' > eval.sh
+  start '.targets=["t.py"]'
+  call run <<< '[{"hypothesis":"a","edits":[{"path":"t.py","old":"10","new":"11"}]},{"hypothesis":"b","edits":[{"path":"t.py","old":"10","new":"12"}]},{"hypothesis":"c","edits":[{"path":"t.py","old":"10","new":"13"}]}]'
+  check "each candidate of the same size gets its own score" "discarded discarded kept 13" "$(statuses) $(out .best.score)"
+}
+
 test_a_win_must_repeat() {
   echo "Test: a win must repeat"
   new_project lucky
@@ -217,6 +226,7 @@ TEST_GROUPS=(
   test_init_rejects_bad_input
   test_a_batch_of_four
   test_edits
+  test_no_stale_cache
   test_a_win_must_repeat
   test_stops
   test_eval_guard

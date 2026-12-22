@@ -16,7 +16,7 @@ Claude Code plugin for an edit-eval-keep/discard loop on any artifact. For an ag
 - `skills/`
   - `experiment-loop`: how to propose candidates and follow the `next` field of `ar_loop`
   - `eval-design`: the eval decisions T0 to T9, `EVAL.md`, noise runs, and known answers
-- `lib/`: `loop.sh` and `loop.py` (`ar_loop`: headroom gate, batches, evals, votes, keep or discard, log, stop), `eval-check.sh` and `eval_check.py` (known answers, noise, eval guard, score parser), `dashboard.sh`, `common.sh`
+- `lib/`: `loop.sh`, `loop.py`, and `loop_config.py` (`ar_loop`: headroom gate, batches, evals, votes, keep or discard, log, stop), `eval-check.sh` and `eval_check.py` (known answers, noise, eval guard, score parser), `dashboard.sh`, `common.sh`
   - The model proposes and judges vote. Every fixed rule of the loop belongs in `loop.py`, never in a prompt
 - `templates/`: HTML dashboard template, program.md template, EVAL.md template
 - `tests/`: `run-tests.sh` (runs in CI) with fixtures under `tests/fixtures/`, and `test_loop.sh` (runs in CI)
