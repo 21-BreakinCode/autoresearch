@@ -150,6 +150,8 @@ test_eval_guard() {
   new_project guard; printf 'grep -q 11 t.txt && echo "# x" >> eval.sh\necho "score: $(cat t.txt)"\n' > eval.sh; start .; batch 11
   check "a changed eval file stops with an error" "1 stop error" "${CODE} $(out '.next + " " + .status')"
   check "the target is back after a changed eval" 10 "$(cat t.txt)"
+  echo 20 > t.txt; echo 'echo "score: $(cat t.txt)"' > eval.sh; start .
+  check "a new start after a stop keeps the later work" "0 20" "${CODE} $(cat t.txt)"
 }
 
 test_screen() {

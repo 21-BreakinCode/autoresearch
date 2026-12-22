@@ -234,9 +234,13 @@ def open_candidates(batch):
     return [candidate for candidate in batch["candidates"] if candidate["status"] == "open"]
 
 
+def changed_targets(config):
+    return [path for path in config["targets"]
+            if not os.path.isfile(path) or not same_content(path, os.path.join(KEPT_DIR, path))]
+
+
 def refuse_changed_targets(config):
-    changed = [path for path in config["targets"]
-               if not os.path.isfile(path) or not same_content(path, os.path.join(KEPT_DIR, path))]
+    changed = changed_targets(config)
     if changed:
         fail_with("ar_loop", f"{', '.join(changed)} differs from the last kept version. Something edited the target "
                              "outside the loop, or a run was killed. To drop that edit, run ar_loop restore.")
@@ -246,6 +250,12 @@ def refuse_unfinished_batch():
     """A killed run can leave a candidate in the target. The kept version then exists only in KEPT_DIR."""
     if os.path.exists(BATCH_FILE) and os.path.isfile(LOG_FILE):
         refuse_changed_targets(read_json(LOG_FILE)["config"])
+
+
+def drop_open_batch(config):
+    """A stopped loop never goes on with its batch. After a kill the batch stays, so init still protects the kept version."""
+    if os.path.exists(BATCH_FILE) and not changed_targets(config):
+        os.remove(BATCH_FILE)
 
 
 def remaining_candidates(log):
@@ -592,6 +602,7 @@ def stop_decision(log, batch):
 def stop_loop(log, status, reason, batch=None):
     log["status"], log["stop_reason"] = status, reason
     write_json(LOG_FILE, log)
+    drop_open_batch(log["config"])
     update_dashboard()
     print_result(log, "stop", reason, batch)
     sys.exit(0 if status == "complete" else 1)
@@ -642,6 +653,7 @@ def stop_command(arguments):
     log = read_log()
     log["status"], log["stop_reason"] = arguments
     write_json(LOG_FILE, log)
+    drop_open_batch(log["config"])
     update_dashboard()
     print_result(log, "stop", arguments[1])
 

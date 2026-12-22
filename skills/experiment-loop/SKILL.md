@@ -90,6 +90,8 @@ JSON
 
 ## Report
 
+With 0 kept, `best` can still differ from the baseline: a rerun corrected an unlucky first score. Report the baseline, not a gain.
+
 When `next` is `stop`, print this summary in the writing rules of `agents/experimenter.md`. Leave out a bucket that has nothing in it:
 
 ```
